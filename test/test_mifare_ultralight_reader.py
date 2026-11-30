@@ -38,7 +38,7 @@ def scan():
 
 
 def memory(size_byte):
-    physical_sizes = {0x06: 64, 0x12: 180, 0x3E: 540, 0x6D: 924}
+    physical_sizes = {0x06: 64, 0x12: 180, 0x3E: 540, 0x3F: 540, 0x6D: 924}
     data = bytearray(i % 251 for i in range(physical_sizes[size_byte]))
     data[12:16] = bytes([0xE1, 0x10, size_byte, 0x00])
     return bytes(data)
@@ -77,6 +77,7 @@ def mock_tag(reader, monkeypatch, data, failures=None, short_page=None):
     pytest.param(0x06, 64, 12, id="ultralight"),
     pytest.param(0x12, 180, 41, id="ntag213"),
     pytest.param(0x3E, 540, 131, id="ntag215"),
+    pytest.param(0x3F, 540, 131, id="ntag215-cc-504"),
     pytest.param(0x6D, 924, 227, id="ntag216"),
 ])
 def test_reads_all_physical_pages(reader, scan, monkeypatch, size_byte, total_size, last_page):
@@ -146,7 +147,7 @@ def test_physical_dump_preserves_processor_output(reader, scan, monkeypatch, fix
     data = fixture_path.read_bytes()
     # Some older NTAG213 dumps include rollover bytes. Simulate only physical
     # memory and pass the real reader's exact-length output to each processor.
-    physical_sizes = {0x06: 64, 0x12: 180, 0x3E: 540, 0x6D: 924}
+    physical_sizes = {0x06: 64, 0x12: 180, 0x3E: 540, 0x3F: 540, 0x6D: 924}
     physical_size = physical_sizes[data[14]]
     assert len(data) >= physical_size
     mock_tag(reader, monkeypatch, data[:physical_size])

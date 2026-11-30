@@ -122,6 +122,7 @@ FM175XX_ULTRALIGHT_PAGE_COUNTS_BY_CC_SIZE = {
     0x06: 16,   # MIFARE Ultralight
     0x12: 45,   # NTAG213
     0x3E: 135,  # NTAG215
+    0x3F: 135,  # NTAG215, exact 504-byte user area
     0x6D: 231,  # NTAG216
 }
 
