@@ -1,0 +1,16 @@
+source_processor: OpenspoolTagProcessor
+unique_id: 3ce8c47fa2d438e7db003cf265cb2d85dc75baf942c49f93c05a81cd59b01f52
+manufacturer: Geeetech
+type: PLA
+modifiers: []
+colors:
+  - 0xFFFFC5AB
+diameter_mm: 1.75
+weight_grams: 1000
+hotend_min_temp_c: 190
+hotend_max_temp_c: 220
+bed_temp_c: 60.0
+drying_temp_c: 50.0
+drying_time_hours: 8.0
+manufacturing_date: "0001-01-01"
+td: 0.0
