@@ -40,6 +40,9 @@ class OpenspoolTagProcessor(NdefTagProcessor):
                 self.logger.error(f"OpenSpool payload parsing failed: Invalid protocol '{data.get('protocol')}', expected 'openspool'")
                 return None
             
+            # Optional Spoolman ID. Invalid values do not invalidate the filament.
+            spool_id = self.__parse_spool_id(data.get('spool_id'))
+
             brand = data.get('brand', 'Generic')
             main_type = data.get('type', 'PLA').upper()
             subtype = data.get('subtype', '')
@@ -88,7 +91,8 @@ class OpenspoolTagProcessor(NdefTagProcessor):
                 bed_temp_c=bed_temp_c,
                 drying_temp_c=drying_temp_c,
                 drying_time_hours=drying_time_hours,
-                manufacturing_date="0001-01-01"
+                manufacturing_date="0001-01-01",
+                spool_id=spool_id
             )
         except json.JSONDecodeError as e:
             self.logger.exception("OpenSpool payload parsing failed: Invalid JSON: %s", str(e))
@@ -97,6 +101,22 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             self.logger.exception("OpenSpool payload parsing failed: %s", str(e))
             return None
     
+    @staticmethod
+    def __parse_spool_id(value: object) -> int | None:
+        if isinstance(value, bool):
+            return None
+
+        if isinstance(value, int):
+            return value if value > 0 else None
+
+        if isinstance(value, str):
+            value = value.strip()
+            if value and value.isascii() and value.isdecimal():
+                parsed = int(value)
+                return parsed if parsed > 0 else None
+
+        return None
+
     def __parse_color_hex(self, value : str):
         try:
             hex_str = str(value)

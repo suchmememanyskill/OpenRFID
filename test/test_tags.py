@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ from tag.bambu.processor import BambuTagProcessor
 from tag.creality.processor import CrealityTagProcessor
 from tag.elegoo.processor import ElegooTagProcessor
 from tag.openspool.processor import OpenspoolTagProcessor
+from tag.ndef_tag_processor import NdefRecord
 from tag.opentag3d import OpenTag3DTagProcessor
 from tag.qidi.processor import QidiTagProcessor
 from tag.snapmaker.processor import SnapmakerTagProcessor
@@ -250,3 +252,111 @@ def test_tag_processor_fixture_matches_expected_output(fixture_path: Path) -> No
     actual = filament.to_dict()
 
     _assert_expected_matches_actual(expected, actual)
+
+
+
+@pytest.mark.parametrize(
+    ("spool_id", "expected"),
+    [
+        ("17", 17),
+        (17, 17),
+        ("0017", 17),
+        (1, 1),
+    ],
+)
+def test_openspool_spool_id_valid_values(spool_id, expected) -> None:
+    processor = _build_openspool_processor()
+    data = {
+        "protocol": "openspool",
+        "brand": "Test",
+        "type": "PLA",
+        "subtype": "Basic",
+        "color_hex": "FFD700",
+        "min_temp": "190",
+        "max_temp": "220",
+        "spool_id": spool_id,
+    }
+    record = NdefRecord(
+        payload=json.dumps(data).encode("utf-8"),
+        tnf=2,
+        mime_type="application/json",
+    )
+
+    filament = processor.process_ndef(
+        _build_scan_result(TagType.MifareUltralight),
+        [record],
+    )
+
+    assert filament is not None
+    assert filament.spool_id == expected
+    assert filament.to_dict()["spool_id"] == expected
+
+
+@pytest.mark.parametrize(
+    "spool_id",
+    [
+        None,
+        0,
+        "0",
+        -1,
+        "-1",
+        True,
+        "abc",
+        "",
+        17.0,
+        17.5,
+    ],
+)
+def test_openspool_invalid_spool_id_does_not_invalidate_filament(spool_id) -> None:
+    processor = _build_openspool_processor()
+    data = {
+        "protocol": "openspool",
+        "brand": "Test",
+        "type": "PLA",
+        "subtype": "Basic",
+        "color_hex": "FFD700",
+        "min_temp": "190",
+        "max_temp": "220",
+        "spool_id": spool_id,
+    }
+    record = NdefRecord(
+        payload=json.dumps(data).encode("utf-8"),
+        tnf=2,
+        mime_type="application/json",
+    )
+
+    filament = processor.process_ndef(
+        _build_scan_result(TagType.MifareUltralight),
+        [record],
+    )
+
+    assert filament is not None
+    assert filament.spool_id is None
+    assert filament.to_dict()["spool_id"] is None
+
+
+def test_openspool_missing_spool_id_keeps_filament_valid() -> None:
+    processor = _build_openspool_processor()
+    data = {
+        "protocol": "openspool",
+        "brand": "Test",
+        "type": "PLA",
+        "subtype": "Basic",
+        "color_hex": "FFD700",
+        "min_temp": "190",
+        "max_temp": "220",
+    }
+    record = NdefRecord(
+        payload=json.dumps(data).encode("utf-8"),
+        tnf=2,
+        mime_type="application/json",
+    )
+
+    filament = processor.process_ndef(
+        _build_scan_result(TagType.MifareUltralight),
+        [record],
+    )
+
+    assert filament is not None
+    assert filament.spool_id is None
+    assert filament.to_dict()["spool_id"] is None
