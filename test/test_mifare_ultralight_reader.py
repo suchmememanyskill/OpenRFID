@@ -1,23 +1,18 @@
 """Exercise Type 2 memory boundaries through the real reader's READ command."""
 import logging
-from pathlib import Path
 import sys
 from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
 import yaml
-
 from test_tags import (
     PROCESSOR_FIXTURES,
     _assert_expected_matches_actual,
     _collect_fixture_cases,
 )
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from reader.scan_result import ScanResult
-from tag.tag_types import TagType
+from openrfid.core import ScanResult, TagType
 
 
 @pytest.fixture
@@ -25,7 +20,7 @@ def reader(monkeypatch):
     # The RF command is simulated; no Linux GPIO/SPI hardware is accessed.
     monkeypatch.setitem(sys.modules, "gpiod", ModuleType("gpiod"))
     monkeypatch.setitem(sys.modules, "spidev", ModuleType("spidev"))
-    from reader.fm175xx.rfid import Fm175xx
+    from openrfid.runtime.reader.fm175xx.rfid import Fm175xx
 
     instance = Fm175xx.__new__(Fm175xx)
     instance.logger = logging.getLogger("test.ultralight")
@@ -45,8 +40,8 @@ def memory(size_byte):
 
 
 def mock_tag(reader, monkeypatch, data, failures=None, short_page=None):
-    from reader.fm175xx import constants
-    from reader.fm175xx.rfid import Fm175xxReturnVal
+    from openrfid.runtime.reader.fm175xx import constants
+    from openrfid.runtime.reader.fm175xx.rfid import Fm175xxReturnVal
 
     failures = dict(failures or {})
 
@@ -155,8 +150,8 @@ def test_physical_dump_preserves_processor_output(reader, scan, monkeypatch, fix
     dump = reader.read_mifare_ultralight(scan)
     assert dump == data[:physical_size]
     processor = PROCESSOR_FIXTURES[fixture_path.parent.name]["build_processor"]()
-    filament = processor.process_tag(scan, dump)
+    filament = processor.parse(scan, dump)
 
     assert filament is not None
     expected = yaml.safe_load(fixture_path.with_suffix(".yml").read_text(encoding="utf-8"))
-    _assert_expected_matches_actual(expected, filament.to_dict())
+    _assert_expected_matches_actual(expected, filament.filament.to_dict())

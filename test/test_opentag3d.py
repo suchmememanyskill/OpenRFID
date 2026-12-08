@@ -1,25 +1,22 @@
 """Independent payload offsets exercise the bundled official schema and NDEF path."""
 import copy
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from reader.scan_result import ScanResult
-from tag.opentag3d import OpenTag3DTagProcessor
-from tag.opentag3d.schema import SCHEMAS, decode_payload
-
-from tag.tag_types import TagType
+from openrfid.core import ScanResult, TagType
+from openrfid.middleware import RequireMaterial, fold_fiber_modifiers
+from openrfid.parsers.opentag3d import OpenTag3DTagProcessor
+from openrfid.parsers.opentag3d.schema import SCHEMAS, decode_payload
 
 
 @pytest.fixture
 def processor():
-    return OpenTag3DTagProcessor({"__name": "opentag3d"})
+    return OpenTag3DTagProcessor()
 
 
 @pytest.fixture
@@ -64,77 +61,79 @@ def test_modified_payload_utf8_multicolor_and_td(processor, scan, payload):
     payload[12:28] = "Example Mfg Ω".encode().ljust(16, b"\x00")
     payload[60:76] = bytes.fromhex("ff804080 002244ff 00000000 00000000")
     payload[167] = 118
-    result = processor.process_tag(scan, tag(record(payload)))
-    assert result.manufacturer == "Example Mfg Ω"
-    assert result.colors == [0x80ff8040, 0xff002244]
-    assert result.td == pytest.approx(11.8)
+    result = processor.parse(scan, tag(record(payload)))
+    assert result.filament.manufacturer == "Example Mfg Ω"
+    assert result.filament.appearance.colors_argb == (0x80ff8040, 0xff002244)
+    assert result.filament.appearance.transmission_distance_mm == pytest.approx(11.8)
 
 
 @pytest.mark.parametrize("long", [False, True])
 def test_multiple_records_and_identifier(processor, scan, payload, long):
     message = record(b"{}", b"application/json", flags=0x80)
     message += record(payload, long=long, flags=0x40, identifier=b"spool")
-    result = processor.process_tag(scan, tag(message))
-    assert result.manufacturer == "Polar Filament"
-    assert result.colors == [0xff14addb]
-    assert "metadata" not in result.to_dict()
-    json.dumps(result.to_dict())
+    result = processor.parse(scan, tag(message))
+    assert result.filament.manufacturer == "Polar Filament"
+    assert result.filament.appearance.colors_argb == (0xff14addb,)
+    json.dumps(result.filament.to_dict())
 
 
 @pytest.mark.parametrize("version", [2000, 2001, 2002])
 def test_supported_and_newer_minor_versions(processor, scan, payload, caplog, version):
     payload[:2] = version.to_bytes(2, "big")
-    assert processor.process_tag(scan, tag(record(payload))) is not None
+    assert processor.parse(scan, tag(record(payload))) is not None
     assert ("newer than supported" in caplog.text) == (version > 2001)
 
 
 @pytest.mark.parametrize("version", [0, 1003, 3000])
 def test_unsupported_major_versions(processor, scan, payload, version):
     payload[:2] = version.to_bytes(2, "big")
-    assert processor.process_tag(scan, tag(record(payload))) is None
+    assert processor.parse(scan, tag(record(payload))) is None
 
 
 @pytest.mark.parametrize("payload", [b"", b"\x07"])
 def test_missing_version(processor, scan, payload):
-    assert processor.process_tag(scan, tag(record(payload))) is None
+    assert processor.parse(scan, tag(record(payload))) is None
 
 
-def test_short_payload_and_target_fallback(processor, scan, payload):
+def test_short_payload_keeps_only_the_reported_target(processor, scan, payload):
     payload[132:139] = bytes(7)
     # The record actually ends after target temperature; missing fields are zero.
-    result = processor.process_tag(scan, tag(record(payload[:145])))
-    assert result.hotend_min_temp_c == result.hotend_max_temp_c == 215
-    assert result.weight_grams == result.bed_temp_c == result.td == 0
-    assert result.manufacturing_date == "0001-01-01"
+    result = processor.parse(scan, tag(record(payload[:145])))
+    assert result.filament.to_dict()["printing"] == {"hotend": {"target_c": 215}}
+    assert "spool" not in result.filament.to_dict()
+    assert "manufacturing_date" not in result.filament.metadata
     assert decode_payload(payload[:145], SCHEMAS[2])["mfg_time"] is None
 
 
 def test_primary_transparent_black_and_cf_modifier(processor, scan, payload):
     payload[60:76] = bytes(16)
     payload[7:12] = b"CF\x00\x00\x00"
-    result = processor.process_tag(scan, tag(record(payload)))
-    assert result.colors == [0]
-    assert result.type == "PLA-CF"
-    assert result.modifiers == []
+    result = processor.parse(scan, tag(record(payload)))
+    assert result.filament.appearance.colors_argb == (0,)
+    assert result.filament.material.type == "PLA"
+    assert result.filament.material.modifiers == ("CF",)
+    assert fold_fiber_modifiers(result.filament).material.type == "PLA-CF"
 
 
 @pytest.mark.parametrize("offset,value", [(12, 255), (134, 13), (136, 25), (145, 60)])
 def test_invalid_text_date_time_or_temperature(processor, scan, payload, offset, value):
     payload[offset] = value
-    assert processor.process_tag(scan, tag(record(payload))) is None
+    assert processor.parse(scan, tag(record(payload))) is None
 
 
-def test_unknown_material_fails_cleanly(processor, scan, payload):
+def test_unknown_material_can_be_rejected_by_middleware(processor, scan, payload):
     payload[2:7] = b"XXXXX"
-    assert processor.process_tag(scan, tag(record(payload))) is None
+    result = processor.parse(scan, tag(record(payload)))
+    assert result.filament.material.type == "XXXXX"
+    assert RequireMaterial()(result.filament) is None
 
 
 def test_unrelated_mime(processor, scan, payload):
-    assert processor.process_tag(scan, tag(record(payload, b"application/other"))) is None
+    assert processor.parse(scan, tag(record(payload, b"application/other"))) is None
 
 
 def test_truncated_payload_record(processor, scan, payload):
-    assert processor.process_tag(scan, tag(record(payload))[:-8]) is None
+    assert processor.parse(scan, tag(record(payload))[:-8]) is None
 
 
 def test_all_schema_fields(payload):
@@ -156,23 +155,23 @@ def test_no_schema_io_during_scans(processor, scan, payload, monkeypatch):
     def unexpected_read(*args, **kwargs):
         pytest.fail("Schema should be loaded only once at module import")
     monkeypatch.setattr(Path, "read_text", unexpected_read)
-    assert processor.process_tag(scan, tag(record(payload))) is not None
-    assert processor.process_tag(scan, tag(record(payload))) is not None
+    assert processor.parse(scan, tag(record(payload))) is not None
+    assert processor.parse(scan, tag(record(payload))) is not None
 
 
-def test_identity_is_stable_and_tag_specific(processor, scan, payload):
-    original = processor.process_tag(scan, tag(record(payload))).unique_id
-    payload[76:83] = b"BATCH-8"
-    assert processor.process_tag(scan, tag(record(payload))).unique_id == original
-    scan.uid = b"\x05\x06\x07\x08"
-    assert processor.process_tag(scan, tag(record(payload))).unique_id != original
+def test_batch_serial_and_tag_uid_are_independent(processor, scan, payload):
+    payload[76:108] = b"BATCH-8".ljust(32, b"\0")
+    result = processor.parse(scan, tag(record(payload)))
+
+    assert result.scan.uid == b"\x01\x02\x03\x04"
+    assert result.filament.metadata["serial"] == "BATCH-8"
 
 
 def test_long_payload_ignores_reserved_extension_bytes(processor, scan, payload):
     payload.extend(bytes(80))
-    result = processor.process_tag(scan, tag(record(payload, long=True)))
-    assert result.diameter_mm == 1.75
-    assert result.weight_grams == 1000
+    result = processor.parse(scan, tag(record(payload, long=True)))
+    assert result.filament.material.diameter_mm == 1.75
+    assert result.filament.spool.nominal_filament_weight_g == 1000
 
 
 def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
@@ -180,9 +179,8 @@ def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
     # GPIO/SPI modules; this test never constructs or accesses physical hardware.
     monkeypatch.setitem(sys.modules, "gpiod", ModuleType("gpiod"))
     monkeypatch.setitem(sys.modules, "spidev", ModuleType("spidev"))
-    import config.config_manager as manager
-    from main import consume_config
-    from exporters.exporter import ExporterEvent
+    import openrfid.runtime.config.config_manager as manager
+    from openrfid.runtime.cli import consume_config
 
     monkeypatch.setattr(manager, "LOADED_MODULES", [])
     runtime = consume_config({
@@ -190,7 +188,7 @@ def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
         "opentag3d_tag_processor disabled": {"enabled": "false"},
         "webhook_exporter": {
             "event": "tag_read", "url": "https://example.test/filament",
-            "body_json_template": '{"type":"{{ filament.type }}","min_temp":{{ filament.hotend_min_temp_c }}}',
+            "body_json_template": '{"type":"{{ filament.material.type }}","min_temp":{{ filament.printing.hotend.min_c }}}',
         },
     })
     assert [p.name for p in runtime.mifare_ultralight_processors] == ["enabled"]
@@ -205,6 +203,6 @@ def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
     def capture_request(**kwargs):
         requests.append(kwargs)
         return SimpleNamespace(raise_for_status=lambda: None)
-    monkeypatch.setattr("exporters.webhook.requests.request", capture_request)
-    runtime._notify_exporters(scan, filament, reader, ExporterEvent.TAG_READ)
+    monkeypatch.setattr("openrfid.runtime.exporters.webhook.requests.request", capture_request)
+    runtime._handle_tag_read(filament, reader)
     assert requests[0]["json"] == {"type": "PLA", "min_temp": 205}

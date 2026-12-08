@@ -1,7 +1,2 @@
-requests
-jinja2
-spidev
-cryptography
-pytest
-PyYAML
-# libgpiod 1.6.4
+.[runtime,test]
+# FM175xx hardware also requires the system libgpiod 1.x Python bindings.

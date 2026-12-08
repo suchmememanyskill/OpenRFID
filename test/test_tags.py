@@ -1,35 +1,24 @@
 import os
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
-SRC_ROOT = ROOT / "src"
-
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
-
-from reader.scan_result import ScanResult
-from tag.anycubic.processor import AnycubicTagProcessor
-from tag.bambu.processor import BambuTagProcessor
-from tag.creality.processor import CrealityTagProcessor
-from tag.elegoo.processor import ElegooTagProcessor
-from tag.openspool.processor import OpenspoolTagProcessor
-from tag.opentag3d import OpenTag3DTagProcessor
-from tag.qidi.processor import QidiTagProcessor
-from tag.snapmaker.processor import SnapmakerTagProcessor
-from tag.spoolease.processor import SpooleaseTagProcessor
-from tag.tag_processor import TagProcessor
-from tag.tag_types import TagType
-from tag.tigertag.processor import TigerTagProcessor
-
+from openrfid.core import ScanResult, TagType
+from openrfid.parsers.anycubic.processor import AnycubicTagProcessor
+from openrfid.parsers.bambu.processor import BambuTagProcessor
+from openrfid.parsers.creality.processor import CrealityTagProcessor
+from openrfid.parsers.elegoo.processor import ElegooTagProcessor
+from openrfid.parsers.openspool.processor import OpenspoolTagProcessor
+from openrfid.parsers.opentag3d import OpenTag3DTagProcessor
+from openrfid.parsers.qidi.processor import QidiTagProcessor
+from openrfid.parsers.snapmaker.processor import SnapmakerTagProcessor
+from openrfid.parsers.spoolease.processor import SpooleaseTagProcessor
+from openrfid.parsers.tag_processor import TagProcessor
+from openrfid.parsers.tigertag.processor import TigerTagProcessor
 
 FIXTURES_ROOT = Path(__file__).resolve().parent / "tags"
 
-BAMBU_KEY_ENV_VAR = "FILAMENT_DETECT_TEST_BAMBU_KEY"
-CREALITY_KEY_ENV_VAR = "FILAMENT_DETECT_TEST_CREALITY_KEY"
 CREALITY_ENCRYPTION_KEY_ENV_VAR = "FILAMENT_DETECT_TEST_CREALITY_ENCRYPTION_KEY"
 
 
@@ -44,36 +33,10 @@ def _read_required_environment_variable(name: str, processor_name: str) -> str:
     return value
 
 
-def _build_anycubic_processor() -> TagProcessor:
-    processor = AnycubicTagProcessor(
-        {
-            "__name": "AnycubicTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_bambu_processor() -> TagProcessor:
-    processor = BambuTagProcessor(
-        {
-            "__name": "BambuTagProcessor",
-            "key": "0",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
 def _build_creality_processor() -> TagProcessor:
     processor = CrealityTagProcessor(
-        {
-            "__name": "CrealityTagProcessor",
-            "key": "0",
-            "encryption_key": _read_required_environment_variable(CREALITY_ENCRYPTION_KEY_ENV_VAR, "Creality"),
-        }
+        encryption_key=_read_required_environment_variable(CREALITY_ENCRYPTION_KEY_ENV_VAR, "Creality"),
     )
-    processor.enabled = True
     assert processor.encryption_key is not None, (
         "Creality processor fixture is missing a valid encryption key. "
         f"Check {CREALITY_ENCRYPTION_KEY_ENV_VAR}."
@@ -81,78 +44,17 @@ def _build_creality_processor() -> TagProcessor:
     return processor
 
 
-def _build_elegoo_processor() -> TagProcessor:
-    processor = ElegooTagProcessor(
-        {
-            "__name": "ElegooTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_openspool_processor() -> TagProcessor:
-    processor = OpenspoolTagProcessor(
-        {
-            "__name": "OpenspoolTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_qidi_processor() -> TagProcessor:
-    processor = QidiTagProcessor(
-        {
-            "__name": "QidiTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_spoolease_processor() -> TagProcessor:
-    processor = SpooleaseTagProcessor(
-        {
-            "__name": "SpooleaseTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_snapmaker_processor() -> TagProcessor:
-    processor = SnapmakerTagProcessor(
-        {
-            "__name": "SnapmakerTagProcessor",
-            "key": "536e61706d616b65725f71776572747975696f705b2c2e3b5d5f317132773365",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
-def _build_tigertag_processor() -> TagProcessor:
-    processor = TigerTagProcessor(
-        {
-            "__name": "TigerTagProcessor",
-        }
-    )
-    processor.enabled = True
-    return processor
-
-
 PROCESSOR_FIXTURES = {
     "OpenTag3D": {
-        "build_processor": lambda: OpenTag3DTagProcessor({"__name": "OpenTag3DTagProcessor"}),
+        "build_processor": OpenTag3DTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "Anycubic": {
-        "build_processor": _build_anycubic_processor,
+        "build_processor": AnycubicTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "Bambu": {
-        "build_processor": _build_bambu_processor,
+        "build_processor": BambuTagProcessor,
         "tag_type": TagType.MifareClassic1k,
     },
     "Creality": {
@@ -160,27 +62,27 @@ PROCESSOR_FIXTURES = {
         "tag_type": TagType.MifareClassic1k,
     },
     "Elegoo": {
-        "build_processor": _build_elegoo_processor,
+        "build_processor": ElegooTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "OpenSpool": {
-        "build_processor": _build_openspool_processor,
+        "build_processor": OpenspoolTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "Qidi": {
-        "build_processor": _build_qidi_processor,
+        "build_processor": QidiTagProcessor,
         "tag_type": TagType.MifareClassic1k,
     },
     "SpoolEase": {
-        "build_processor": _build_spoolease_processor,
+        "build_processor": SpooleaseTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "Snapmaker": {
-        "build_processor": _build_snapmaker_processor,
+        "build_processor": SnapmakerTagProcessor,
         "tag_type": TagType.MifareClassic1k,
     },
     "Tigertag": {
-        "build_processor": _build_tigertag_processor,
+        "build_processor": TigerTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
 }
@@ -235,18 +137,15 @@ def test_tag_processor_fixture_matches_expected_output(fixture_path: Path) -> No
     processor_fixture = _get_processor_fixture(folder_name)    
 
     processor = processor_fixture["build_processor"]()
-    filament = processor.process_tag(
+    filament = processor.parse(
         _build_scan_result(processor_fixture["tag_type"]),
         fixture_path.read_bytes(),
     )
-
-    #if not expected_path.exists():
-    #    yaml.safe_dump(filament.to_dict(), expected_path.open("w", encoding="utf-8"))
 
     assert expected_path.exists(), f"Missing expected output file for {fixture_path.name}"
     assert filament is not None, f"{folder_name} returned no filament for {fixture_path.name}"
 
     expected = yaml.safe_load(expected_path.read_text(encoding="utf-8"))
-    actual = filament.to_dict()
+    actual = filament.filament.to_dict()
 
     _assert_expected_matches_actual(expected, actual)

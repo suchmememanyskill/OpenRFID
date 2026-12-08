@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openrfid"
+version = "2.0.0.dev0"
+description = "Decode RFID filament tags and integrate them with 3D printers"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["cryptography"]
+
+[project.optional-dependencies]
+runtime = ["requests", "jinja2", "spidev; sys_platform == 'linux'"]
+test = ["pytest", "PyYAML", "requests", "jinja2"]
+
+[project.scripts]
+openrfid = "openrfid.runtime.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["openrfid*"]
+
+[tool.setuptools.package-data]
+"openrfid.parsers.opentag3d" = ["schemas/*.json"]
+"openrfid.parsers.tigertag" = ["database/*.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

@@ -1,17 +1,21 @@
-bed_temp_c: 0.0
-colors:
-- 0xFFDDE5ED
-diameter_mm: 1.75
-drying_temp_c: 50.0
-drying_time_hours: 8.0
-hotend_max_temp_c: 230.0
-hotend_min_temp_c: 210.0
-manufacturer: eSun
-manufacturing_date: '2025-11-12'
-modifiers:
-- Basic
-source_processor: TigerTagProcessor
-td: 0.0
-type: PLA
-unique_id: c97d79c4ec83c89e5063834556625468b602e492996bfd674fbbeb238469d031
-weight_grams: 1000.0
+material:
+  type: PLA
+  modifiers:
+    - Basic
+  diameter_mm: 1.75
+appearance:
+  colors_argb:
+    - 0xFFDDE5ED
+spool:
+  nominal_filament_weight_g: 1000.0
+printing:
+  hotend:
+    min_c: 210.0
+    max_c: 230.0
+drying:
+  temperature:
+    target_c: 50.0
+  duration_hours: 8.0
+metadata:
+  brand: eSun
+  manufacturing_date: '2025-11-12'

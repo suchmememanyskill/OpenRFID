@@ -1,17 +1,22 @@
-source_processor: SnapmakerTagProcessor
-unique_id: fa8c6b9a223d6779f72d4e8781ce30e38270577d69096ed9a863818cf484d22a
-manufacturer: Snapmaker
-type: PLA
-modifiers:
-  - SnapSpeed
-colors:
-  - 0xFF080A0D
-diameter_mm: 1.75
-weight_grams: 500
-hotend_min_temp_c: 190
-hotend_max_temp_c: 230
-bed_temp_c: 60
-drying_temp_c: 55
-drying_time_hours: 6
-manufacturing_date: "2026-01-01"
-td: 0.0
+material:
+  type: PLA
+  modifiers:
+    - SnapSpeed
+  diameter_mm: 1.75
+appearance:
+  colors_argb:
+    - 0xFF080A0D
+spool:
+  nominal_filament_weight_g: 500
+printing:
+  hotend:
+    min_c: 190
+    max_c: 230
+  bed:
+    target_c: 60
+drying:
+  temperature:
+    target_c: 55
+  duration_hours: 6
+metadata:
+  vendor: Snapmaker

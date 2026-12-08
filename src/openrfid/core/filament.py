@@ -1,0 +1,153 @@
+"""Shared, sparse data decoded from filament tags."""
+
+from dataclasses import dataclass, field, fields
+from enum import StrEnum
+
+
+class MaterialType(StrEnum):
+    ABS = "ABS"
+    ASA = "ASA"
+    ASA_AERO = "ASA-AERO"
+    BVOH = "BVOH"
+    COPE = "CoPE"
+    EVA = "EVA"
+    FLEX = "FLEX"
+    HIPS = "HIPS"
+    PA = "PA"
+    PA11 = "PA11"
+    PA12 = "PA12"
+    PA6 = "PA6"
+    PAHT = "PAHT"
+    PC = "PC"
+    PC_ABS = "PC-ABS"
+    PC_PBT = "PC-PBT"
+    PCL = "PCL"
+    PCTG = "PCTG"
+    PE = "PE"
+    PEEK = "PEEK"
+    PEI_1010 = "PEI-1010"
+    PEI_9085 = "PEI-9085"
+    PEKK = "PEKK"
+    PES = "PES"
+    PET = "PET"
+    PETG = "PETG"
+    PHA = "PHA"
+    PI = "PI"
+    PLA = "PLA"
+    PLA_AERO = "PLA-AERO"
+    POM = "POM"
+    PP = "PP"
+    PPA = "PPA"
+    PPS = "PPS"
+    PPSU = "PPSU"
+    PSU = "PSU"
+    PVA = "PVA"
+    PVB = "PVB"
+    PVDF = "PVDF"
+    SBS = "SBS"
+    TPI = "TPI"
+    TPU = "TPU"
+
+
+class MaterialModifier(StrEnum):
+    CF = "CF"
+    GF = "GF"
+    HF = "HF"
+
+
+class MetadataKey(StrEnum):
+    BARCODE = "barcode"
+    BRAND = "brand"
+    COLOR_NAME = "color_name"
+    MANUFACTURING_DATE = "manufacturing_date"
+    MULTI_COLOR_MODE = "multi_color_mode"
+    REPORTED_WEIGHT_G = "reported_weight_g"
+    SERIAL = "serial"
+    SKU = "sku"
+    VENDOR = "vendor"
+
+
+@dataclass(frozen=True)
+class Material:
+    type: str
+    modifiers: tuple[str, ...] | None = None
+    diameter_mm: float | None = None
+
+    def __post_init__(self):
+        if not self.type.strip():
+            raise ValueError("Material type must be nonempty")
+
+
+@dataclass(frozen=True)
+class Appearance:
+    colors_argb: tuple[int, ...] | None = None
+    transmission_distance_mm: float | None = None
+
+
+@dataclass(frozen=True)
+class Spool:
+    nominal_filament_weight_g: float | None = None
+    measured_filament_weight_g: float | None = None
+    filament_length_m: float | None = None
+
+
+@dataclass(frozen=True)
+class Temperature:
+    target_c: float | None = None
+    min_c: float | None = None
+    max_c: float | None = None
+
+
+@dataclass(frozen=True)
+class Printing:
+    hotend: Temperature | None = None
+    bed: Temperature | None = None
+
+
+@dataclass(frozen=True)
+class Drying:
+    temperature: Temperature | None = None
+    duration_hours: float | None = None
+
+
+def _present_fields(model) -> dict:
+    result = {}
+    for model_field in fields(model):
+        value = getattr(model, model_field.name)
+        if value is None:
+            continue
+        if isinstance(
+            value, (Material, Appearance, Spool, Temperature, Printing, Drying)
+        ):
+            value = _present_fields(value)
+            if not value:
+                continue
+        elif isinstance(value, tuple):
+            value = list(value)
+        elif isinstance(value, dict):
+            if not value:
+                continue
+            value = dict(value)
+        result[model_field.name] = value
+    if isinstance(model, Appearance) and model.colors_argb is not None:
+        rgb_hex = [f"{color & 0xFFFFFF:06X}" for color in model.colors_argb]
+        alpha_hex = [f"{(color >> 24) & 0xFF:02X}" for color in model.colors_argb]
+        result["colors_rgb_hex"] = rgb_hex
+        result["colors_rgba_hex"] = [rgb + alpha for rgb, alpha in zip(rgb_hex, alpha_hex)]
+        result["colors_alpha_hex"] = alpha_hex
+    return result
+
+
+@dataclass(frozen=True)
+class Filament:
+    manufacturer: str | None = None
+    material: Material | None = None
+    appearance: Appearance | None = None
+    spool: Spool | None = None
+    printing: Printing | None = None
+    drying: Drying | None = None
+    metadata: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        """Serialize known data, including explicit zeroes and empty sequences."""
+        return _present_fields(self)
