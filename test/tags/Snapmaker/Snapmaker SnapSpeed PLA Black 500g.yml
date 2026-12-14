@@ -24,6 +24,7 @@ metadata:
   brand: Snapmaker
   vendor: Snapmaker
   sku: '900001'
+  multi_color_mode: '0'
   tray: '0'
   bed_type: '1'
   first_layer_temp_c: '230'

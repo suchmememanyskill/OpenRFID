@@ -138,6 +138,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
         metadata = {
             MetadataKey.BRAND: "Snapmaker",
             MetadataKey.SKU: str(sku),
+            MetadataKey.MULTI_COLOR_MODE: str(data[Constants.M1_PROTO_MULTI_MODE_POS]),
             "tray": str(tray),
             "bed_type": str(bed_type),
             "first_layer_temp_c": str(first_layer_temp),

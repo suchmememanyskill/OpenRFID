@@ -26,6 +26,7 @@ class MaterialType(StrEnum):
     PCL = "PCL"
     PCTG = "PCTG"
     PE = "PE"
+    PEBA = "PEBA"
     PEEK = "PEEK"
     PEI_1010 = "PEI-1010"
     PEI_9085 = "PEI-9085"
@@ -47,6 +48,7 @@ class MaterialType(StrEnum):
     PVB = "PVB"
     PVDF = "PVDF"
     SBS = "SBS"
+    TPE = "TPE"
     TPI = "TPI"
     TPU = "TPU"
 
