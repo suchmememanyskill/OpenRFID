@@ -1,14 +1,18 @@
 from time import sleep
-
-from openrfid.runtime.reader.mifare_classic_reader import MifareClassicReader
-from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
-from openrfid.runtime.reader.rfid_reader import RfidReader
-from openrfid.core.scan_result import ScanResult
-from openrfid.runtime.bus import OutputPin
-from openrfid.runtime.config import get_required_configurable_entity_by_name, TYPE_OUTPUT_PIN, TYPE_RFID_READER
 from typing import cast
 
 from openrfid.core import TagAuthentication
+from openrfid.core.scan_result import ScanResult
+from openrfid.runtime.bus import OutputPin
+from openrfid.runtime.config import (
+    TYPE_OUTPUT_PIN,
+    TYPE_RFID_READER,
+    get_required_configurable_entity_by_name,
+)
+from openrfid.runtime.reader.mifare_classic_reader import MifareClassicReader
+from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
+from openrfid.runtime.reader.rfid_reader import RfidReader
+
 
 class GpioEnabledRfidReader(MifareClassicReader, MifareUltralightReader):
     def __init__(self, config: dict):
@@ -16,6 +20,8 @@ class GpioEnabledRfidReader(MifareClassicReader, MifareUltralightReader):
         self.gpio_pins_high = self.get_str_array_from_config("gpio_pins_high", True)
         self.gpio_pins_low = self.get_str_array_from_config("gpio_pins_low", True)
         self.rfid_reader = cast(RfidReader, get_required_configurable_entity_by_name(config["rfid_reader"], TYPE_RFID_READER))
+
+        self._start_session = self.rfid_reader.session_for_slot(config)
 
         self.gpio_high : list[OutputPin] = []
         self.gpio_low : list[OutputPin] = []
@@ -36,7 +42,7 @@ class GpioEnabledRfidReader(MifareClassicReader, MifareUltralightReader):
         # Allow channel to settle after changing GPIO states
         sleep(0.100)
 
-        self.rfid_reader.start_session()
+        self._start_session()
 
     def end_session(self):
         self.rfid_reader.end_session()

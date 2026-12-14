@@ -1,13 +1,21 @@
+import time
+from functools import partial
+from typing import cast
+
 from openrfid.core import TagAuthentication
+from openrfid.core.scan_result import ScanResult
 from openrfid.core.tag_types import tag_type_from_sak
-from . import constants as Constants
-from openrfid.runtime.bus import SoftwareSPI, OutputPin
+from openrfid.runtime.bus import OutputPin, SoftwareSPI
+from openrfid.runtime.config import (
+    TYPE_OUTPUT_PIN,
+    TYPE_SOFTWARE_SPI,
+    get_required_configurable_entity_by_name,
+)
 from openrfid.runtime.reader.mifare_classic_reader import MifareClassicReader
 from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
-from openrfid.core.scan_result import ScanResult
-from openrfid.runtime.config import get_required_configurable_entity_by_name, TYPE_SOFTWARE_SPI, TYPE_OUTPUT_PIN
-from typing import cast
-import time
+
+from . import constants as Constants
+
 
 # Reader command
 class Fm175xxCmdMetaData:
@@ -46,8 +54,26 @@ class Fm175xx(MifareClassicReader, MifareUltralightReader):
         self.reset_pin.set_high()
         time.sleep(0.200)
 
-    def start_session(self):
-        self.__reader_a_init()
+    def session_for_slot(self, config: dict):
+        drive = {}
+        for key, maximum in (("cw_gsp", 0x3F), ("cw_gsn", 0x0F)):
+            if key not in config:
+                continue
+            try:
+                value = int(str(config[key]).strip(), 0)
+            except ValueError:
+                value = 0
+            if 1 <= value <= maximum:
+                drive[key] = value
+            else:
+                self.logger.warning(
+                    "Ignoring invalid %s for %s (expected 1..%#x), using default",
+                    key, config["__name"], maximum,
+                )
+        return partial(self.start_session, **drive)
+
+    def start_session(self, cw_gsp: int | None = None, cw_gsn: int | None = None):
+        self.__reader_a_init(cw_gsp, cw_gsn)
         self.__set_carrier_wave(Constants.FM175XX_CW_ENABLE)
 
     def end_session(self):
@@ -294,14 +320,16 @@ class Fm175xx(MifareClassicReader, MifareUltralightReader):
         return ret
 
     # Reader-A: init
-    def __reader_a_init(self) -> None:
+    def __reader_a_init(self, cw_gsp: int | None = None, cw_gsn: int | None = None) -> None:
         self.__register_write(Constants.FM175XX_TX_MODE_REG, 0x00)
         self.__register_write(Constants.FM175XX_RX_MODE_REG, 0x08)
         self.__register_modify(Constants.FM175XX_TX_AUTO_REG, 0x40, Constants.FM175XX_SET)
         self.__register_write(Constants.FM175XX_MODE_WIDTH_REG, 0x26)
         self.__register_write(Constants.FM175XX_CONTROL_REG, 0x10)
-        self.__register_write(Constants.FM175XX_GSN_ON_REG, 0xF0)
-        self.__register_write(Constants.FM175XX_CW_GSP_REG, 0x3F)
+        # Both registers are written on every session, so a drive override only
+        # applies to the session that asked for it.
+        self.__register_write(Constants.FM175XX_GSN_ON_REG, 0xF0 if cw_gsn is None else (cw_gsn & 0x0F) << 4)
+        self.__register_write(Constants.FM175XX_CW_GSP_REG, 0x3F if cw_gsp is None else cw_gsp & 0x3F)
         self.__register_write(Constants.FM175XX_RF_CFG_REG, 0x60)
         self.__register_write(Constants.FM175XX_RX_THRESHOLD_REG, 0x84)
         self.__register_modify(Constants.FM175XX_STATUS_2_REG, 0x08, Constants.FM175XX_RESET)

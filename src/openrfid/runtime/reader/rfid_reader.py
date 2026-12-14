@@ -1,6 +1,9 @@
 from abc import abstractmethod
-from openrfid.runtime.config import ConfigurableEntity, TYPE_RFID_READER
+from collections.abc import Callable
+
 from openrfid.core.scan_result import ScanResult
+from openrfid.runtime.config import TYPE_RFID_READER, ConfigurableEntity
+
 
 class RfidReader(ConfigurableEntity):
     def __init__(self, config : dict):
@@ -8,6 +11,10 @@ class RfidReader(ConfigurableEntity):
         self.name = config["__name"]
         self.slot = int(config.get("slot", 0))
         self.last_read_uid : str|None = None
+
+    def session_for_slot(self, config: dict) -> Callable[[], None]:
+        """Bind any driver-specific slot settings once when loading configuration."""
+        return self.start_session
 
     @abstractmethod
     def start_session(self):
