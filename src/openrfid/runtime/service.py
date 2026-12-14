@@ -108,20 +108,19 @@ class Runtime:
                     logging.info(f"No tag detected on reader {reader.name}, will retry, retries left: {self.read_retries_left[i]}")
                     continue
                 
+                # An exporter can trigger another read while this request completes.
+                self.read_retries_left[i] = 0
                 if filament:
                     self._handle_tag_read(filament, reader)
-                    self.read_retries_left[i] = 0
                 elif scan_result:
                     logging.info(f"Detected tag with UID {scan_result.uid.hex().upper()} on reader {reader.name} but failed to read data")
                     self._notify_exporters(scan_result, None, reader, ExporterEvent.TAG_PARSE_ERROR)
-                    self.read_retries_left[i] = 0
                 elif self.config.auto_read_mode: # Auto-mode
                     # TODO: if tag was previously detected, it should at least once notify exporters about tag not present
                     logging.info(f"No tag detected on reader {reader.name}, but auto read mode is enabled, will retry")
                 else: # Fatal non-retrable error
                     logging.info(f"No tag detected on reader {reader.name}")
                     self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
-                    self.read_retries_left[i] = 0
 
             time.sleep(self.config.read_interval_seconds)
 
