@@ -1,0 +1,13 @@
+material:
+  type: PLA
+  diameter_mm: 1.75
+appearance:
+  colors_argb: [0xFFA5A5A5]
+printing:
+  hotend:
+    min_c: 200
+    max_c: 230
+spool:
+  nominal_filament_weight_g: 1000
+metadata:
+  brand: Elegoo

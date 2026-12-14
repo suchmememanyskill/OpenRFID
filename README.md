@@ -58,6 +58,10 @@ precedence. Third-party spools can use the same format, so this fallback
 doesn't establish who made the filament. The `manufacturer` and
 `metadata.vendor` fields stay separate.
 
+Enable FilaMan and OpenSpool independently with `[filaman_tag_processor]`
+and `[openspool_tag_processor]`. Each reads only its own JSON protocol.
+Missing weights, temperatures and colors stay absent after decoding.
+
 ## Interpret a decoded filament
 
 Parsers decode format-specific fields. The Bambu parser resolves known

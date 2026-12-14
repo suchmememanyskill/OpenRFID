@@ -9,6 +9,7 @@ from openrfid.parsers.anycubic import AnycubicTagProcessor
 from openrfid.parsers.bambu import BambuTagProcessor
 from openrfid.parsers.creality import CrealityTagProcessor
 from openrfid.parsers.elegoo import ElegooTagProcessor
+from openrfid.parsers.filaman import FilamanTagProcessor
 from openrfid.parsers.openspool import OpenspoolTagProcessor
 from openrfid.parsers.opentag3d import OpenTag3DTagProcessor
 from openrfid.parsers.qidi import QidiTagProcessor
@@ -29,6 +30,7 @@ from .service import Runtime
 UNKEYED_PARSERS = {
     "anycubic_tag_processor": AnycubicTagProcessor,
     "elegoo_tag_processor": ElegooTagProcessor,
+    "filaman_tag_processor": FilamanTagProcessor,
     "openspool_tag_processor": OpenspoolTagProcessor,
     "opentag3d_tag_processor": OpenTag3DTagProcessor,
     "qidi_tag_processor": QidiTagProcessor,

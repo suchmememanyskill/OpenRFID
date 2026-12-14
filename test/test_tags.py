@@ -9,6 +9,7 @@ from openrfid.parsers.anycubic.processor import AnycubicTagProcessor
 from openrfid.parsers.bambu.processor import BambuTagProcessor
 from openrfid.parsers.creality.processor import CrealityTagProcessor
 from openrfid.parsers.elegoo.processor import ElegooTagProcessor
+from openrfid.parsers.filaman import FilamanTagProcessor
 from openrfid.parsers.openspool.processor import OpenspoolTagProcessor
 from openrfid.parsers.opentag3d import OpenTag3DTagProcessor
 from openrfid.parsers.qidi.processor import QidiTagProcessor
@@ -67,6 +68,10 @@ PROCESSOR_FIXTURES = {
     },
     "Elegoo": {
         "build_processor": ElegooTagProcessor,
+        "tag_type": TagType.MifareUltralight,
+    },
+    "FilaMan": {
+        "build_processor": FilamanTagProcessor,
         "tag_type": TagType.MifareUltralight,
     },
     "OpenSpool": {

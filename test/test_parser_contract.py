@@ -142,3 +142,16 @@ assert RequireMaterial()(Filament(Material('PLA'))).material.type == 'PLA'
         ],
         check=True,
     )
+
+
+def test_filaman_preserves_format_and_missing_fields(monkeypatch):
+    monkeypatch.setattr(config_manager, "LOADED_MODULES", [])
+    runtime = consume_config({"filaman_tag_processor inventory": {}})
+    parser, = runtime.tag_processors
+    scan = _build_scan_result(TagType.MifareUltralight)
+    invalid = json_record(b'{"protocol":"filaman"}', 0x92)
+    valid = json_record(b'{"protocol":"filaman","type":"pla+"}', 0x52)
+    parsed = parser.parse(scan, ndef(invalid, valid))
+    assert parsed.format_name == "filaman"
+    assert parsed.source_processor == "inventory"
+    assert parsed.filament.to_dict() == {"material": {"type": "PLA+"}}
