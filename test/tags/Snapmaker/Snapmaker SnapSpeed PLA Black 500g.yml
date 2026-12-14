@@ -1,3 +1,4 @@
+manufacturer: Polymaker
 material:
   type: PLA
   modifiers:
@@ -7,6 +8,7 @@ appearance:
   colors_argb:
     - 0xFF080A0D
 spool:
+  filament_length_m: 150
   nominal_filament_weight_g: 500
 printing:
   hotend:
@@ -19,4 +21,10 @@ drying:
     target_c: 55
   duration_hours: 6
 metadata:
+  brand: Snapmaker
   vendor: Snapmaker
+  sku: '900001'
+  tray: '0'
+  bed_type: '1'
+  first_layer_temp_c: '230'
+  other_layer_temp_c: '220'

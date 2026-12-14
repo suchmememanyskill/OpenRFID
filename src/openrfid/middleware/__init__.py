@@ -1,10 +1,13 @@
 """Composable transformations and validation for decoded filaments."""
 
-from collections.abc import Callable, Iterable
-
-from openrfid.core import Filament
-
-from .material import RequireMaterial, fold_fiber_modifiers, split_fiber_modifiers
+from .material import (
+    ReplaceMaterial,
+    RequireMaterial,
+    SplitModifiers,
+    fold_fiber_modifiers,
+    split_fiber_modifiers,
+)
+from .pipeline import FilamentMiddleware, Rejection, apply_middleware, process_result
 from .profiles import TemperatureProfile
 from .temperature import FillMissingTemperatures, FillTemperatureMidpoints
 
@@ -12,22 +15,13 @@ __all__ = [
     "FillMissingTemperatures",
     "FillTemperatureMidpoints",
     "FilamentMiddleware",
+    "Rejection",
+    "ReplaceMaterial",
     "RequireMaterial",
+    "SplitModifiers",
     "TemperatureProfile",
     "apply_middleware",
     "fold_fiber_modifiers",
+    "process_result",
     "split_fiber_modifiers",
 ]
-
-FilamentMiddleware = Callable[[Filament], Filament | None]
-
-
-def apply_middleware(
-    filament: Filament, steps: Iterable[FilamentMiddleware]
-) -> Filament | None:
-    for step in steps:
-        result = step(filament)
-        if result is None:
-            return None
-        filament = result
-    return filament

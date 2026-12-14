@@ -4,11 +4,15 @@ material:
     - Basic
   diameter_mm: 1.75
 appearance:
+  transmission_distance_mm: 0.0
   colors_argb:
     - 0xFFFAFAFA
 spool:
   nominal_filament_weight_g: 1000.0
 printing:
+  bed:
+    min_c: 40
+    max_c: 60
   hotend:
     min_c: 190.0
     max_c: 250.0
@@ -19,3 +23,5 @@ drying:
 metadata:
   brand: Rosa3D
   manufacturing_date: '2025-11-12'
+  product_id: '2387724303'
+  product_type_code: '142'

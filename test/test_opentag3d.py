@@ -9,7 +9,8 @@ import pytest
 import yaml
 
 from openrfid.core import ScanResult, TagType
-from openrfid.middleware import RequireMaterial, fold_fiber_modifiers
+from openrfid.middleware import Rejection, RequireMaterial, fold_fiber_modifiers
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.opentag3d import OpenTag3DTagProcessor
 from openrfid.parsers.opentag3d.schema import SCHEMAS, decode_payload
 
@@ -87,12 +88,14 @@ def test_supported_and_newer_minor_versions(processor, scan, payload, caplog, ve
 @pytest.mark.parametrize("version", [0, 1003, 3000])
 def test_unsupported_major_versions(processor, scan, payload, version):
     payload[:2] = version.to_bytes(2, "big")
-    assert processor.parse(scan, tag(record(payload))) is None
+    with pytest.raises(InvalidTagData):
+        processor.parse(scan, tag(record(payload)))
 
 
 @pytest.mark.parametrize("payload", [b"", b"\x07"])
 def test_missing_version(processor, scan, payload):
-    assert processor.parse(scan, tag(record(payload))) is None
+    with pytest.raises(InvalidTagData):
+        processor.parse(scan, tag(record(payload)))
 
 
 def test_short_payload_keeps_only_the_reported_target(processor, scan, payload):
@@ -118,14 +121,15 @@ def test_primary_transparent_black_and_cf_modifier(processor, scan, payload):
 @pytest.mark.parametrize("offset,value", [(12, 255), (134, 13), (136, 25), (145, 60)])
 def test_invalid_text_date_time_or_temperature(processor, scan, payload, offset, value):
     payload[offset] = value
-    assert processor.parse(scan, tag(record(payload))) is None
+    with pytest.raises(InvalidTagData):
+        processor.parse(scan, tag(record(payload)))
 
 
 def test_unknown_material_can_be_rejected_by_middleware(processor, scan, payload):
     payload[2:7] = b"XXXXX"
     result = processor.parse(scan, tag(record(payload)))
     assert result.filament.material.type == "XXXXX"
-    assert RequireMaterial()(result.filament) is None
+    assert isinstance(RequireMaterial()(result.filament), Rejection)
 
 
 def test_unrelated_mime(processor, scan, payload):

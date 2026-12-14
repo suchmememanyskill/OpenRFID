@@ -3,7 +3,8 @@ import json
 import jinja2
 import requests
 
-from openrfid.core import ParseResult, ScanResult
+from openrfid.core import ProcessedResult, ScanResult
+from openrfid.middleware import Rejection
 from openrfid.runtime.exporters.exporter import Exporter, ExporterEvent
 from openrfid.runtime.reader.rfid_reader import RfidReader
 
@@ -32,27 +33,38 @@ class WebhookExporter(Exporter):
     def export_data(
         self,
         scan: ScanResult | None,
-        result: ParseResult | None,
+        result: ProcessedResult | Rejection | None,
         reader: RfidReader,
         *,
         event: ExporterEvent,
     ):
+        accepted = result if isinstance(result, ProcessedResult) else None
         context = {
             "scan": scan.to_dict() if scan else None,
-            "filament": result.filament.to_dict() if result else None,
+            "filament": accepted.filament.to_dict() if accepted else None,
             "parse": {
-                "format": result.format_name,
-                "source_processor": result.source_processor,
+                "format": accepted.format_name,
+                "source_processor": accepted.source_processor,
             }
-            if result
+            if accepted
             else None,
             "event": event.value,
             "reader": {"name": reader.name, "slot": reader.slot},
         }
 
+        if isinstance(result, Rejection):
+            context["rejection"] = {"code": result.code, "message": result.message}
+
         try:
+            template_context = context
+            if self.url_template or self.body_json_template:
+                # The default webhook sends only the processed data.
+                template_context = {
+                    **context,
+                    "raw": accepted.raw.to_dict() if accepted else None,
+                }
             if self.url_template:
-                url = str(self.url_template.render(context))
+                url = str(self.url_template.render(template_context))
             elif self.url:
                 url = self.url
             else:
@@ -61,7 +73,7 @@ class WebhookExporter(Exporter):
             if self.body_json is not None:
                 json_data = self.body_json
             elif self.body_json_template:
-                body_str = self.body_json_template.render(context)
+                body_str = self.body_json_template.render(template_context)
                 json_data = json.loads(body_str)
             else:
                 json_data = context

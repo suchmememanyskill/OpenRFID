@@ -10,6 +10,7 @@ from openrfid.core import (
     Spool,
     Temperature,
 )
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.ndef_tag_processor import NdefRecord, NdefTagProcessor
 
 from .schema import MIME_TYPE, SCHEMAS, decode_payload, version_number
@@ -20,24 +21,10 @@ from .schema import MIME_TYPE, SCHEMAS, decode_payload, version_number
 class OpenTag3DTagProcessor(NdefTagProcessor):
     format_name = "opentag3d"
 
-    def process_ndef(self, scan_result: ScanResult, ndef_records: list[NdefRecord]) -> ParseResult | None:
-        """Find the OpenTag3D MIME record without claiming records belonging to other formats."""
-        # The spec identifies tags by application/opentag3d, not by a fixed
-        # position in the NDEF message. TNF 0x02 identifies a MIME record.
-        # Return None on no match so the runtime can try another processor.
-        for record in ndef_records:
-            if record.tnf == 0x02 and record.mime_type == MIME_TYPE:
-                filament = self.__parse_opentag3d_payload(scan_result, record.payload)
-                if filament is not None:
-                    return filament
-        return None
-
-    def __parse_opentag3d_payload(self, scan_result: ScanResult, payload: bytes) -> ParseResult | None:
-        """Select a compatible layout before decoding, and isolate failures to this record."""
-        if payload is None or not isinstance(payload, (bytes, bytearray)):
-            self.logger.error("OpenTag3D payload parsing failed: Invalid payload parameter")
+    def parse_record(self, scan: ScanResult, record: NdefRecord) -> ParseResult | None:
+        if record.tnf != 0x02 or record.mime_type != MIME_TYPE:
             return None
-
+        payload = record.payload
         try:
             if len(payload) < 2:
                 raise ValueError("Missing tag version")
@@ -62,13 +49,9 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
                 )
 
             data = decode_payload(payload, schema)
-            return self.__to_filament(scan_result, data, len(payload), schema)
-        except ValueError as e:
-            self.logger.error("OpenTag3D payload parsing failed: %s", e)
-            return None
-        except Exception as e:
-            self.logger.exception("OpenTag3D payload parsing failed: %s", e)
-            return None
+            return self.__to_filament(scan, data, len(payload), schema)
+        except ValueError as error:
+            raise InvalidTagData(f"OpenTag3D: {error}") from error
 
     def __to_filament(
         self, scan: ScanResult, data: dict, payload_length: int, schema: dict
@@ -122,12 +105,8 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
             "mfi_value": "mfi_value_g_min",
         }
         metadata = {key: str(data[field]) for field, key in metadata_keys.items() if data[field]}
-        material = None
-        if data["material"]:
-            modifiers = (data["material_mod"],) if data["material_mod"] else None
-            material = Material(data["material"], modifiers, data["diameter"] or None)
-        elif data["diameter"]:
-            metadata["diameter_mm"] = str(data["diameter"])
+        modifiers = (data["material_mod"],) if data["material_mod"] else None
+        material = Material(data["material"], modifiers, data["diameter"] or None)
 
         return self.result(
             scan,

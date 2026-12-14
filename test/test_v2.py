@@ -21,13 +21,15 @@ from openrfid.middleware import (
     FillTemperatureMidpoints,
     TemperatureProfile,
     apply_middleware,
+    process_result,
     split_fiber_modifiers,
 )
+from openrfid.parsers.anycubic import AnycubicTagProcessor
 from openrfid.parsers.creality import CrealityTagProcessor
 from openrfid.parsers.qidi import QidiTagProcessor
 from openrfid.parsers.snapmaker import SnapmakerTagProcessor
 from openrfid.runtime.cli import consume_config
-from openrfid.runtime.config.configuration import Configuration
+from openrfid.runtime.config.configuration import Configuration, named_middleware
 from openrfid.runtime.exporters import webhook
 from openrfid.runtime.exporters.exporter import ExporterEvent
 from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
@@ -52,6 +54,18 @@ def test_standalone_qidi_and_snapmaker_reads():
     assert MetadataKey.MANUFACTURING_DATE not in snapmaker.filament.metadata
 
 
+def test_anycubic_uses_format_brand_only_when_tag_brand_is_blank():
+    scan = ScanResult(TagType.MifareUltralight, b"\x01", b"", b"", b"")
+    data = bytearray(next((FIXTURES / "Anycubic").glob("*.bin")).read_bytes())
+    parser = AnycubicTagProcessor()
+    assert parser.parse(scan, bytes(data)).filament.metadata[MetadataKey.BRAND] == "AC"
+
+    data[0x28:0x38] = bytes(16)
+    filament = parser.parse(scan, bytes(data)).filament
+    assert filament.metadata[MetadataKey.BRAND] == "Anycubic"
+    assert filament.manufacturer is None
+
+
 @pytest.mark.parametrize(
     ("material_code", "modifiers"),
     [(b"01001", ("Hyper",)), (b"02001", ("CF", "Hyper"))],
@@ -62,19 +76,35 @@ def test_clear_creality_data_can_be_decoded_before_enrichment(material_code, mod
     result = CrealityTagProcessor().parse(scan, bytes(64) + payload)
 
     assert result.filament.material == Material("PLA", modifiers)
+    assert result.filament.metadata == {
+        "brand": "Creality",
+        "material_code": material_code.decode("ascii"),
+        "manufacturing_date": "2026-01-15",
+        "serial": "000001",
+        "supplier_code": "0001",
+    }
     assert result.filament.spool.filament_length_m == 330
     assert result.filament.spool.nominal_filament_weight_g is None
     assert result.filament.printing is None
 
+    enriched = process_result(result, [FillMissingTemperatures(groups="hotend")])
+    assert enriched.raw.printing is None
+    assert enriched.filament.printing == Printing(
+        hotend=Temperature(min_c=190, max_c=240)
+    )
+    assert enriched.filament.drying is None
+
 
 def test_sparse_serialization_preserves_zero_and_empty_colors():
     filament = Filament(
+        material=Material("PLA"),
         appearance=Appearance(colors_argb=(), transmission_distance_mm=0),
         printing=Printing(),
         metadata={"tray": "0"},
     )
 
     assert filament.to_dict() == {
+        "material": {"type": "PLA"},
         "appearance": {
             "colors_argb": [],
             "colors_rgb_hex": [],
@@ -87,7 +117,9 @@ def test_sparse_serialization_preserves_zero_and_empty_colors():
 
 
 def test_serialization_formats_each_color_as_hex():
-    filament = Filament(appearance=Appearance(colors_argb=(0x080022CC, 0xFF123456)))
+    filament = Filament(
+        Material("PLA"), appearance=Appearance(colors_argb=(0x080022CC, 0xFF123456))
+    )
 
     assert filament.to_dict()["appearance"] == {
         "colors_argb": [0x080022CC, 0xFF123456],
@@ -95,6 +127,64 @@ def test_serialization_formats_each_color_as_hex():
         "colors_rgba_hex": ["0022CC08", "123456FF"],
         "colors_alpha_hex": ["08", "FF"],
     }
+
+
+@pytest.mark.parametrize(
+    ("group", "printing", "drying"),
+    [
+        ("hotend", Printing(hotend=Temperature(min_c=190, max_c=240)), None),
+        ("bed", Printing(bed=Temperature(target_c=60)), None),
+        ("drying", None, Drying(Temperature(target_c=50), 8)),
+    ],
+)
+def test_fill_one_temperature_group(group, printing, drying):
+    config = Configuration({"__name": "config", "middleware": f"fill_missing_{group}"})
+    filament = Filament(Material("PLA"))
+    expected = Filament(Material("PLA"), printing=printing, drying=drying)
+    assert apply_middleware(filament, config.middleware) == expected
+    assert FillMissingTemperatures(groups=group)(filament) == expected
+
+
+def test_selected_groups_preserve_tag_data_and_leave_other_groups_alone():
+    filament = Filament(
+        Material("PLA"),
+        printing=Printing(hotend=Temperature(min_c=200), bed=Temperature(max_c=70)),
+        drying=Drying(duration_hours=4),
+    )
+    filled = FillMissingTemperatures(groups=("hotend", "drying"))(filament)
+    assert filled.printing.hotend == Temperature(min_c=200, max_c=240)
+    assert filled.printing.bed == filament.printing.bed
+    assert filled.drying == Drying(Temperature(target_c=50), 4)
+
+    config = Configuration(
+        {
+            "__name": "config",
+            "middleware": "fill_missing_hotend, fill_missing_drying, midpoint_hotend",
+        }
+    )
+    result = apply_middleware(filament, config.middleware)
+    assert result == FillTemperatureMidpoints(hotend=True)(filled)
+    assert result.printing.hotend.target_c == 220
+
+
+def test_missing_hotend_range_leaves_printing_absent():
+    filament = Filament(Material("PLA-S"))
+    assert FillMissingTemperatures(groups="hotend")(filament) == filament
+
+
+@pytest.mark.parametrize("groups", [(), "nozzle", ("bed", "unknown")])
+def test_invalid_temperature_groups(groups):
+    with pytest.raises(ValueError, match="temperature groups"):
+        FillMissingTemperatures(groups=groups)
+
+
+@pytest.mark.parametrize(
+    "modifiers, low", [(None, 210), (("HP",), 190), (("CR",), 210)]
+)
+def test_tpu_hotend_profiles(modifiers, low):
+    filament = Filament(Material("TPU", modifiers))
+    filled = FillMissingTemperatures()(filament)
+    assert filled.printing.hotend == Temperature(min_c=low, max_c=240)
 
 
 @pytest.mark.parametrize("profile_target, expected_target", [(213, 213), (250, 215)])
@@ -135,7 +225,7 @@ def test_temperature_profile_precedes_midpoint_within_read_bounds(
     ],
 )
 def test_midpoint_leaves_partial_invalid_or_explicit_setpoints(temperature):
-    filament = Filament(printing=Printing(hotend=temperature))
+    filament = Filament(Material("PLA"), printing=Printing(hotend=temperature))
     assert FillTemperatureMidpoints(hotend=True)(filament) == filament
 
 
@@ -146,7 +236,6 @@ def test_midpoint_leaves_partial_invalid_or_explicit_setpoints(temperature):
         (Material("PEI-1010-GF-CF"), Material("PEI-1010", ("GF", "CF"))),
         (Material("PC-ABS"), Material("PC-ABS")),
         (Material("PLA-HF"), Material("PLA-HF")),
-        (None, None),
     ],
 )
 def test_split_fiber_modifiers_only_extracts_trailing_fibers(material, expected):
@@ -249,6 +338,8 @@ def test_runtime_applies_middleware_once_before_export(allowed_material, monkeyp
         assert rejected["event"] == "tag_rejected"
         assert rejected["scan"]["uid"] == "01020304"
         assert rejected["filament"] is None
+        assert rejected["rejection"]["code"] == "unsupported_material"
+        assert "PLA-GF" in rejected["rejection"]["message"]
         return
 
     assert set(sent) == {
@@ -257,6 +348,7 @@ def test_runtime_applies_middleware_once_before_export(allowed_material, monkeyp
     }
     printer = sent["https://example.test/printer"]
     inventory = sent["https://example.test/inventory"]
+    assert "raw" not in inventory
     assert inventory["event"] == "tag_read"
     assert inventory["scan"]["uid"] == "01020304"
     assert inventory["parse"] == {
@@ -279,7 +371,32 @@ def test_unknown_application_middleware_is_reported_at_startup():
 @pytest.mark.parametrize(
     ("filament", "expected_info"),
     [
-        (Filament(), {}),
+        (
+            Filament(Material("PLA")),
+            {"type": "PLA", "bed_temp": 60, "min_temp": 190, "max_temp": 240},
+        ),
+        (
+            Filament(Material("PLA+")),
+            {
+                "type": "PLA",
+                "subtype": "+",
+                "bed_temp": 60,
+                "min_temp": 190,
+                "max_temp": 240,
+            },
+        ),
+        (
+            Filament(Material("pla-gf")),
+            {
+                "type": "PLA-GF",
+                "subtype": "",
+                "bed_temp": 60,
+                "min_temp": 190,
+                "max_temp": 240,
+            },
+        ),
+        (Filament(Material("PLA-S")), {"type": "PLA", "bed_temp": 45}),
+        (Filament(Material("TPU-AMS")), {"type": "TPU", "bed_temp": 33}),
         (
             Filament(
                 appearance=Appearance(colors_argb=(0x80224466,)),
@@ -311,9 +428,15 @@ def test_u1_template_uses_structured_filament_and_physical_uid(
         {**cfg["webhook_exporter success_exporter"], "__name": "u1"}
     )
     scan = ScanResult(TagType.MifareUltralight, b"\x04\xab\x12\x34", b"", b"", b"")
-    configuration = Configuration({**cfg["configuration"], "__name": "configuration"})
-    processed = apply_middleware(filament, configuration.middleware)
-    result = ParseResult(processed, scan, "test", "test")
+    named = named_middleware(
+        {k: cfg[k] for k in cfg.sections() if k.startswith("replace_material ")}
+    )
+    configuration = Configuration(
+        {**cfg["configuration"], "__name": "configuration"}, named
+    )
+    result = process_result(
+        ParseResult(filament, scan, "test", "test"), configuration.middleware
+    )
     sent = []
 
     def send(**kwargs):

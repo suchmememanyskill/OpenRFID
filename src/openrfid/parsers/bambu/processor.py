@@ -1,3 +1,5 @@
+from datetime import date
+
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -10,11 +12,12 @@ from openrfid.core import (
     ParseResult,
     Printing,
     ScanResult,
+    Spool,
     TagAuthentication,
     TagType,
     Temperature,
 )
-from openrfid.parsers import binary
+from openrfid.parsers import InvalidTagData, binary
 from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProcessor
 
 from . import constants as Constants
@@ -36,16 +39,36 @@ class BambuTagProcessor(MifareClassicTagProcessor):
         return self.__hkdf_create_key(scan_result.uid)
 
     def parse(self, scan_result: ScanResult, data: bytes) -> ParseResult | None:
-        if scan_result.tag_type != TagType.MifareClassic1k or len(data) != Constants.TAG_TOTAL_SIZE:
-            raise ValueError("BambuTagProcessor can only process Mifare Classic 1K tags")
+        if scan_result.tag_type != TagType.MifareClassic1k:
+            return None
         
+        # Two independent padded ASCII identifiers precede the material.
+        # Size alone also matches unrelated Classic dumps.
+        for start, length in (
+            (Constants.MATERIAL_VARIANT_ID_POS, Constants.MATERIAL_VARIANT_ID_LEN),
+            (Constants.MATERIAL_ID_POS, Constants.MATERIAL_ID_LEN),
+        ):
+            identifier = data[start:start + length].rstrip(b"\x00")
+            if not identifier or not all(0x21 <= byte <= 0x7E for byte in identifier):
+                return None
+        if len(data) != Constants.TAG_TOTAL_SIZE:
+            raise InvalidTagData("Unexpected Bambu dump size")
+
         # https://github.com/Bambu-Research-Group/RFID-Tag-Guide/blob/main/BambuLabRfid.md
         # Extract filament type (Block 2)
         filament_type = binary.extract_string(data, Constants.FILAMENT_TYPE_POS, Constants.FILAMENT_TYPE_LEN)
         
+        if not filament_type.strip() or not filament_type.isprintable():
+            raise InvalidTagData("Invalid Bambu material")
+
         # Extract detailed filament type (Block 4)
         detailed_type = binary.extract_string(data, Constants.DETAILED_FILAMENT_TYPE_POS, Constants.DETAILED_FILAMENT_TYPE_LEN)
         
+        # Other Classic formats put binary fields here, even when both
+        # identifier slots and the material slot happen to contain text.
+        if detailed_type and not detailed_type.isprintable():
+            return None
+
         # Extract material IDs (Block 1)
         material_variant_id = binary.extract_string(data, Constants.MATERIAL_VARIANT_ID_POS, Constants.MATERIAL_VARIANT_ID_LEN)
         material_id = binary.extract_string(data, Constants.MATERIAL_ID_POS, Constants.MATERIAL_ID_LEN)
@@ -119,9 +142,7 @@ class BambuTagProcessor(MifareClassicTagProcessor):
         self.logger.debug(" Manufacturing Date: %s", manufacturing_date)
         self.logger.debug(" Color Count: %d", color_count)
         
-        metadata = {"bed_type": str(bed_temp_type)}
-        if weight_grams:
-            metadata[MetadataKey.REPORTED_WEIGHT_G] = str(weight_grams)
+        metadata = {MetadataKey.BRAND: "Bambu", "bed_type": str(bed_temp_type)}
         if manufacturing_date:
             metadata[MetadataKey.MANUFACTURING_DATE] = manufacturing_date
         return self.result(
@@ -132,6 +153,7 @@ class BambuTagProcessor(MifareClassicTagProcessor):
                     (filament_modifier,) if filament_modifier and filament_modifier != filament_type else None,
                     diameter_mm or None,
                 ),
+                spool=Spool(reported_weight_g=weight_grams) if weight_grams else None,
                 appearance=Appearance(colors_argb=tuple(colors)),
                 printing=Printing(Temperature(min_c=hotend_min_temp or None, max_c=hotend_max_temp or None),
                                   Temperature(target_c=bed_temp or None)),
@@ -157,13 +179,10 @@ class BambuTagProcessor(MifareClassicTagProcessor):
     
     def __parse_production_date(self, date_str: str) -> str | None:
         """Parse production date from format YYYY_MM_DD_HH_MM to ISO 8601."""
+        parts = date_str.split("_")
+        if len(parts) < 3:
+            return None
         try:
-            parts = date_str.split('_')
-            if len(parts) >= 3:
-                year = parts[0]
-                month = parts[1].zfill(2)
-                day = parts[2].zfill(2)
-                return f"{year}-{month}-{day}"
-        except:
-            pass
-        return None
+            return date(int(parts[0]), int(parts[1]), int(parts[2])).isoformat()
+        except ValueError:
+            return None

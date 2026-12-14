@@ -18,3 +18,10 @@ class ParseResult:
     scan: ScanResult
     format_name: str
     source_processor: str
+
+
+@dataclass(frozen=True)
+class ProcessedResult(ParseResult):
+    """The accepted filament and its decoded, pre-middleware value."""
+
+    raw: Filament

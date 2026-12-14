@@ -38,7 +38,9 @@ types, and scaling come from JSON; the mapping to `Filament` is explicit.
 - The tag can provide both nominal and measured filament weight.
 - The physical tag UID is available on the scan. The tag's serial or batch ID
   is available in filament metadata.
-- Consumers can validate material names with middleware after decoding.
+- The material type must be nonempty. Consumers can validate its name with
+  middleware after decoding. If all matching records are unusable, the parser
+  raises `InvalidTagData`. It returns `None` if no OpenTag3D record was found.
 - This adds reading, not tag writing or OpenTag3D 1.x support. The physical reader's
   existing NTAG215-sized read limit is unchanged.
 

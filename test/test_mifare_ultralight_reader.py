@@ -5,11 +5,11 @@ from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
-import yaml
 from test_tags import (
     PROCESSOR_FIXTURES,
     _assert_expected_matches_actual,
     _collect_fixture_cases,
+    expected_filament,
 )
 
 from openrfid.core import ScanResult, TagType
@@ -153,5 +153,5 @@ def test_physical_dump_preserves_processor_output(reader, scan, monkeypatch, fix
     filament = processor.parse(scan, dump)
 
     assert filament is not None
-    expected = yaml.safe_load(fixture_path.with_suffix(".yml").read_text(encoding="utf-8"))
+    expected = expected_filament(fixture_path.with_suffix(".yml"))
     _assert_expected_matches_actual(expected, filament.filament.to_dict())

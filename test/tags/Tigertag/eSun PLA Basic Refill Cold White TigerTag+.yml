@@ -4,11 +4,15 @@ material:
     - Basic
   diameter_mm: 1.75
 appearance:
+  transmission_distance_mm: 0.0
   colors_argb:
     - 0xFFDDE5ED
 spool:
   nominal_filament_weight_g: 1000.0
 printing:
+  bed:
+    min_c: 45
+    max_c: 65
   hotend:
     min_c: 210.0
     max_c: 230.0
@@ -19,3 +23,5 @@ drying:
 metadata:
   brand: eSun
   manufacturing_date: '2025-11-12'
+  product_id: '2527924699'
+  product_type_code: '142'

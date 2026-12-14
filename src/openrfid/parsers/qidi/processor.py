@@ -1,14 +1,14 @@
-import logging
-
 from openrfid.core import (
     Appearance,
     Filament,
     Material,
+    MetadataKey,
     ParseResult,
     ScanResult,
     TagAuthentication,
     TagType,
 )
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProcessor
 
 from .constants import COLORS, MATERIALS
@@ -28,7 +28,7 @@ class QidiTagProcessor(MifareClassicTagProcessor):
 
     def parse(self, scan_result: ScanResult, data: bytes) -> ParseResult | None:
         if scan_result.tag_type != TagType.MifareClassic1k:
-            raise ValueError("QidiTagProcessor can only process Mifare Classic 1K tags")
+            return None
 
         if len(data) < 112:
             return None
@@ -39,16 +39,13 @@ class QidiTagProcessor(MifareClassicTagProcessor):
         remaining = sector_one[3:]
 
         if remaining != bytes([0x00] * len(remaining)) or material_code == 0x00 or color_code == 0x00 or manufacturer_code == 0x00:
-            logging.warning("Data format does not match expected QIDI format")
             return None # Not a qidi tag
 
         if material_code not in MATERIALS:
-            self.logger.error(f"Unknown material code {material_code} in QIDI tag")
-            return None
+            raise InvalidTagData(f"Unknown material code {material_code} in QIDI tag")
 
         if color_code not in COLORS:
-            self.logger.error(f"Unknown color code {color_code} in QIDI tag")
-            return None
+            raise InvalidTagData(f"Unknown color code {color_code} in QIDI tag")
 
         material = MATERIALS[material_code]
         color = COLORS[color_code]
@@ -60,6 +57,9 @@ class QidiTagProcessor(MifareClassicTagProcessor):
             Filament(
                 material=Material(type, tuple(modifiers)),
                 appearance=Appearance(colors_argb=(color,)),
-                metadata={"manufacturer_code": str(manufacturer_code)},
+                metadata={
+                    MetadataKey.BRAND: "QIDI",
+                    "manufacturer_code": str(manufacturer_code),
+                },
             ),
         )

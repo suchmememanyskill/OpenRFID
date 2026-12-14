@@ -13,7 +13,7 @@ from .filament import (
     Temperature,
 )
 from .scan_result import ScanResult
-from .tag import ParseResult, TagAuthentication
+from .tag import ParseResult, ProcessedResult, TagAuthentication
 from .tag_types import TagType
 
 __all__ = [
@@ -26,6 +26,7 @@ __all__ = [
     "MetadataKey",
     "ParseResult",
     "Printing",
+    "ProcessedResult",
     "ScanResult",
     "Spool",
     "TagAuthentication",

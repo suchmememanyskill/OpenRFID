@@ -1,7 +1,9 @@
 """Shared, sparse data decoded from filament tags."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
+from types import MappingProxyType
 
 
 class MaterialType(StrEnum):
@@ -9,7 +11,7 @@ class MaterialType(StrEnum):
     ASA = "ASA"
     ASA_AERO = "ASA-AERO"
     BVOH = "BVOH"
-    COPE = "CoPE"
+    COPE = "COPE"
     EVA = "EVA"
     FLEX = "FLEX"
     HIPS = "HIPS"
@@ -61,7 +63,6 @@ class MetadataKey(StrEnum):
     COLOR_NAME = "color_name"
     MANUFACTURING_DATE = "manufacturing_date"
     MULTI_COLOR_MODE = "multi_color_mode"
-    REPORTED_WEIGHT_G = "reported_weight_g"
     SERIAL = "serial"
     SKU = "sku"
     VENDOR = "vendor"
@@ -74,8 +75,9 @@ class Material:
     diameter_mm: float | None = None
 
     def __post_init__(self):
-        if not self.type.strip():
+        if not isinstance(self.type, str) or not self.type.strip():
             raise ValueError("Material type must be nonempty")
+        object.__setattr__(self, "type", self.type.upper())
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class Spool:
     nominal_filament_weight_g: float | None = None
     measured_filament_weight_g: float | None = None
     filament_length_m: float | None = None
+    reported_weight_g: float | None = None
 
 
 @dataclass(frozen=True)
@@ -124,7 +127,7 @@ def _present_fields(model) -> dict:
                 continue
         elif isinstance(value, tuple):
             value = list(value)
-        elif isinstance(value, dict):
+        elif isinstance(value, Mapping):
             if not value:
                 continue
             value = dict(value)
@@ -133,20 +136,33 @@ def _present_fields(model) -> dict:
         rgb_hex = [f"{color & 0xFFFFFF:06X}" for color in model.colors_argb]
         alpha_hex = [f"{(color >> 24) & 0xFF:02X}" for color in model.colors_argb]
         result["colors_rgb_hex"] = rgb_hex
-        result["colors_rgba_hex"] = [rgb + alpha for rgb, alpha in zip(rgb_hex, alpha_hex)]
+        result["colors_rgba_hex"] = [
+            rgb + alpha for rgb, alpha in zip(rgb_hex, alpha_hex)
+        ]
         result["colors_alpha_hex"] = alpha_hex
     return result
 
 
 @dataclass(frozen=True)
 class Filament:
+    material: Material
     manufacturer: str | None = None
-    material: Material | None = None
     appearance: Appearance | None = None
     spool: Spool | None = None
     printing: Printing | None = None
     drying: Drying | None = None
-    metadata: dict[str, str] = field(default_factory=dict)
+    metadata: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not isinstance(self.material, Material):
+            raise TypeError("A filament requires a material")
+        metadata = dict(self.metadata)
+        if any(
+            not isinstance(k, str) or not isinstance(v, str)
+            for k, v in metadata.items()
+        ):
+            raise TypeError("Metadata keys and values must be strings")
+        object.__setattr__(self, "metadata", MappingProxyType(metadata))
 
     def to_dict(self) -> dict:
         """Serialize known data, including explicit zeroes and empty sequences."""

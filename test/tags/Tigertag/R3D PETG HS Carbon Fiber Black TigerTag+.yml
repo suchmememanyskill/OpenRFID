@@ -5,11 +5,15 @@ material:
     - Carbon
   diameter_mm: 1.75
 appearance:
+  transmission_distance_mm: 0.0
   colors_argb:
     - 0xFF141618
 spool:
   nominal_filament_weight_g: 1000.0
 printing:
+  bed:
+    min_c: 70
+    max_c: 90
   hotend:
     min_c: 230.0
     max_c: 260.0
@@ -20,3 +24,5 @@ drying:
 metadata:
   brand: R3D
   manufacturing_date: '2025-07-14'
+  product_id: '1968155115'
+  product_type_code: '142'

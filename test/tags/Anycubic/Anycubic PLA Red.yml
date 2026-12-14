@@ -12,6 +12,8 @@ printing:
     min_c: 190
     max_c: 230
   bed:
+    min_c: 55
     max_c: 65
 metadata:
   brand: AC
+  sku: AHPLRR-107

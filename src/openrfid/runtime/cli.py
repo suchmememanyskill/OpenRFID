@@ -17,7 +17,7 @@ from openrfid.parsers.spoolease import SpooleaseTagProcessor
 from openrfid.parsers.tigertag import TigerTagProcessor
 
 from .config import ConfigurableEntity, register_configurable_entity
-from .config.configuration import Configuration
+from .config.configuration import Configuration, named_middleware
 from .configured_parser import ConfiguredParser
 from .controllers.moonraker_on_property_change import (
     MoonrakerOnPropertyChangeController,
@@ -43,12 +43,24 @@ KEYED_PARSERS = {
 
 
 def consume_config(config: dict) -> Runtime:
+    sections = {
+        key: settings
+        for key, settings in config.items()
+        if key.partition(" ")[0]
+        in {"replace_material", "require_material", "split_modifiers"}
+    }
+    named = named_middleware(sections)
     for key, settings in config.items():
-        register_configurable_entity(create_configurable_entity(key, settings))
+        if key not in sections:
+            register_configurable_entity(
+                create_configurable_entity(key, settings, named)
+            )
     return Runtime()
 
 
-def create_configurable_entity(key: str, config: dict) -> ConfigurableEntity:
+def create_configurable_entity(
+    key: str, config: dict, named: dict | None = None
+) -> ConfigurableEntity:
     key_split = key.split(" ", 2)
     kind = key_split[0]
     name = key_split[1] if len(key_split) > 1 else kind
@@ -63,7 +75,7 @@ def create_configurable_entity(key: str, config: dict) -> ConfigurableEntity:
 
     match kind:
         case "configuration":
-            return Configuration(config)
+            return Configuration(config, named)
         case "output_pin":
             from .bus.output_pin import OutputPin
 

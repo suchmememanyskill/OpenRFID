@@ -1,5 +1,6 @@
-from abc import ABC
 import logging
+from abc import ABC
+
 
 class ConfigurableEntity(ABC):
     def __init__(self, config: dict, type : str):
@@ -13,10 +14,13 @@ class ConfigurableEntity(ABC):
         if optional and key not in self.config:
             return []
 
-        value = self.config[key]
-        if isinstance(value, list):
-            return [str(item) for item in value]
-        elif isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        else:
-            raise ValueError(f"Invalid config value for key '{key}': expected string or list of strings")
+        return string_list(self.config[key], key)
+
+
+def string_list(value: str | list, key: str) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    elif isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    else:
+        raise ValueError(f"Invalid config value for key '{key}': expected string or list of strings")

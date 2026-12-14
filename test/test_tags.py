@@ -29,13 +29,17 @@ def _collect_fixture_cases() -> list[Path]:
 def _read_required_environment_variable(name: str, processor_name: str) -> str:
     value = os.getenv(name, "").strip()
     if not value:
-        pytest.skip(f"Skipping {processor_name} fixtures: missing environment variable {name}")
+        pytest.skip(
+            f"Skipping {processor_name} fixtures: missing environment variable {name}"
+        )
     return value
 
 
 def _build_creality_processor() -> TagProcessor:
     processor = CrealityTagProcessor(
-        encryption_key=_read_required_environment_variable(CREALITY_ENCRYPTION_KEY_ENV_VAR, "Creality"),
+        encryption_key=_read_required_environment_variable(
+            CREALITY_ENCRYPTION_KEY_ENV_VAR, "Creality"
+        ),
     )
     assert processor.encryption_key is not None, (
         "Creality processor fixture is missing a valid encryption key. "
@@ -110,31 +114,60 @@ def _build_scan_result(tag_type: TagType) -> ScanResult:
 
 def _assert_expected_matches_actual(expected, actual, path: str = "root") -> None:
     if isinstance(expected, dict):
-        assert isinstance(actual, dict), f"{path}: expected dict, got {type(actual).__name__}"
+        assert isinstance(actual, dict), (
+            f"{path}: expected dict, got {type(actual).__name__}"
+        )
 
+        assert actual.keys() == expected.keys(), f"{path}: unexpected or missing fields"
         for key, expected_value in expected.items():
-            _assert_expected_matches_actual(expected_value, actual[key], f"{path}.{key}")
+            _assert_expected_matches_actual(
+                expected_value, actual[key], f"{path}.{key}"
+            )
         return
 
     if isinstance(expected, list):
-        assert isinstance(actual, list), f"{path}: expected list, got {type(actual).__name__}"
-        assert len(actual) == len(expected), f"{path}: expected {len(expected)} items, got {len(actual)}"
+        assert isinstance(actual, list), (
+            f"{path}: expected list, got {type(actual).__name__}"
+        )
+        assert len(actual) == len(expected), (
+            f"{path}: expected {len(expected)} items, got {len(actual)}"
+        )
 
         for index, expected_value in enumerate(expected):
-            _assert_expected_matches_actual(expected_value, actual[index], f"{path}[{index}]")
+            _assert_expected_matches_actual(
+                expected_value, actual[index], f"{path}[{index}]"
+            )
         return
 
     if isinstance(expected, float):
-        assert actual == pytest.approx(expected), f"{path}: expected {expected!r}, got {actual!r}"
+        assert actual == pytest.approx(expected), (
+            f"{path}: expected {expected!r}, got {actual!r}"
+        )
         return
 
     assert actual == expected, f"{path}: expected {expected!r}, got {actual!r}"
 
-@pytest.mark.parametrize("fixture_path", _collect_fixture_cases(), ids=lambda path: path.stem)
+
+def expected_filament(expected_path: Path) -> dict:
+    expected = yaml.safe_load(expected_path.read_text(encoding="utf-8"))
+    # These derived strings follow directly from the independently recorded ARGB.
+    if "colors_argb" in expected.get("appearance", {}):
+        colors = [f"{value:08X}" for value in expected["appearance"]["colors_argb"]]
+        expected["appearance"].update(
+            colors_rgb_hex=[c[2:] for c in colors],
+            colors_alpha_hex=[c[:2] for c in colors],
+            colors_rgba_hex=[c[2:] + c[:2] for c in colors],
+        )
+    return expected
+
+
+@pytest.mark.parametrize(
+    "fixture_path", _collect_fixture_cases(), ids=lambda path: path.stem
+)
 def test_tag_processor_fixture_matches_expected_output(fixture_path: Path) -> None:
     folder_name = fixture_path.parent.name
     expected_path = fixture_path.with_suffix(".yml")
-    processor_fixture = _get_processor_fixture(folder_name)    
+    processor_fixture = _get_processor_fixture(folder_name)
 
     processor = processor_fixture["build_processor"]()
     filament = processor.parse(
@@ -142,10 +175,25 @@ def test_tag_processor_fixture_matches_expected_output(fixture_path: Path) -> No
         fixture_path.read_bytes(),
     )
 
-    assert expected_path.exists(), f"Missing expected output file for {fixture_path.name}"
-    assert filament is not None, f"{folder_name} returned no filament for {fixture_path.name}"
+    assert expected_path.exists(), (
+        f"Missing expected output file for {fixture_path.name}"
+    )
+    assert filament is not None, (
+        f"{folder_name} returned no filament for {fixture_path.name}"
+    )
 
-    expected = yaml.safe_load(expected_path.read_text(encoding="utf-8"))
+    expected = expected_filament(expected_path)
     actual = filament.filament.to_dict()
 
+    if folder_name == "Creality":
+        # The encrypted capture has no independently recorded serial, supplier
+        # or length. Check their layout here and exact values on the clear tag.
+        metadata = actual["metadata"]
+        assert metadata.pop("material_code") == "01001"
+        assert len(metadata.pop("serial")) == 6
+        assert len(metadata.pop("supplier_code")) == 4
+        if "spool" in actual:
+            spool = actual.pop("spool")
+            assert spool.keys() == {"filament_length_m"}
+            assert spool["filament_length_m"] > 0
     _assert_expected_matches_actual(expected, actual)

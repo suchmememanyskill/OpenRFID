@@ -4,3 +4,6 @@ material:
 appearance:
   colors_argb:
     - 0x00FF362D
+metadata:
+  brand: QIDI
+  manufacturer_code: '1'

@@ -14,6 +14,7 @@ from openrfid.core import (
     TagAuthentication,
     TagType,
 )
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProcessor
 
 from . import constants as Constants
@@ -37,7 +38,7 @@ class CrealityTagProcessor(MifareClassicTagProcessor):
     
     def parse(self, scan_result: ScanResult, data: bytes) -> ParseResult | None:
         if scan_result.tag_type != TagType.MifareClassic1k:
-            raise ValueError("CrealityTagProcessor can only process Mifare Classic 1K tags")
+            return None
         
         if len(data) < 112:
             return None
@@ -50,7 +51,6 @@ class CrealityTagProcessor(MifareClassicTagProcessor):
 
         if is_encrypted:
             if self.encryption_key is None:
-                self.logger.warning("Tag data appears to be encrypted but no valid encryption key is configured for CrealityTagProcessor")
                 return None
 
             cipher = Cipher(
@@ -61,20 +61,24 @@ class CrealityTagProcessor(MifareClassicTagProcessor):
             decryptor = cipher.decryptor()
             data_subset = decryptor.update(data_subset) + decryptor.finalize()
 
-        data_str = data_subset.decode('ascii', errors='ignore')
+        if data_subset[3] != 0x32 or data_subset[17] not in (0x30, 0x23):
+            return None
+        try:
+            data_str = data_subset[:34].decode("ascii")
 
-        # TODO: Put all constants in constants.py
-        batch = data_str[0:3]
-        year = 2000 + int(data_str[3:5])
-        month = int(data_str[5], 16)
-        day = int(data_str[6:8])
-        supplier = data_str[8:12]
-        material = data_str[12:17]
-        color_prefix = data_str[17] # '0' or '#'
-        color = (0xFF << 24) | int(data_str[18:24], 16)
-        length_m = int(data_str[24:28])
-        serial = data_str[28:34]
-        reserve = data_str[34:48]
+            batch = data_str[0:3]
+            year = 2000 + int(data_str[3:5])
+            month = int(data_str[5], 16)
+            day = int(data_str[6:8])
+            supplier = data_str[8:12]
+            material = data_str[12:17]
+            color_prefix = data_str[17] # '0' or '#'
+            color = (0xFF << 24) | int(data_str[18:24], 16)
+            length_m = int(data_str[24:28])
+            serial = data_str[28:34]
+            reserve = data_subset[34:48]
+        except ValueError as error:
+            raise InvalidTagData("Invalid Creality fields") from error
 
         self.logger.debug("Found Creality filament tag:")
         self.logger.debug(" Batch: %s", batch)
@@ -87,12 +91,16 @@ class CrealityTagProcessor(MifareClassicTagProcessor):
         self.logger.debug(" Reserve: %s", reserve)
         
         if material not in Constants.CREALITY_FILAMENT_CODE_TO_MATERIAL:
-            self.logger.error("Unknown Creality filament material code: %s", material)
-            return None
+            raise InvalidTagData(f"Unknown Creality material code {material}")
 
         material_type, modifiers = Constants.CREALITY_FILAMENT_CODE_TO_MATERIAL[material]
 
-        metadata = {MetadataKey.SERIAL: serial, "material_code": material, "supplier_code": supplier}
+        metadata = {
+            MetadataKey.BRAND: "Creality",
+            MetadataKey.SERIAL: serial,
+            "material_code": material,
+            "supplier_code": supplier,
+        }
         try:
             metadata[MetadataKey.MANUFACTURING_DATE] = date(year, month, day).isoformat()
         except ValueError:

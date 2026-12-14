@@ -11,3 +11,5 @@ printing:
   hotend:
     min_c: 190
     max_c: 230
+metadata:
+  brand: Elegoo

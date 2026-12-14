@@ -15,5 +15,8 @@ drying:
     target_c: 65
   duration_hours: 8
 metadata:
-  reported_weight_g: '1000'
+  brand: Bambu
+  bed_type: '0'
   manufacturing_date: '2026-01-22'
+spool:
+  reported_weight_g: 1000

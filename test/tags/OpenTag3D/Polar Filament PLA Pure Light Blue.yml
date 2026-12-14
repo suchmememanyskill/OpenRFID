@@ -4,6 +4,7 @@ material:
     - Pure
   diameter_mm: 1.75
 appearance:
+  transmission_distance_mm: 0.0
   colors_argb:
     - 0xFF14ADDB
 spool:
@@ -27,3 +28,14 @@ metadata:
   sku: P023
   color_name: Light Blue
   manufacturing_date: '2026-04-03'
+  barcode: '749565056953'
+  manufacturing_time: '10:19:33'
+  data_url: pfil.us?k=D0j-FYG5
+  diameter_tolerance_mm: '0.02'
+  minimum_nozzle_diameter_mm: '0.4'
+  density_g_cm3: '1.24'
+  empty_spool_weight_g: '215'
+  spool_core_diameter_mm: '80'
+  mfi_temperature_c: '210'
+  mfi_load_g: '2160'
+  mfi_value_g_min: '60'

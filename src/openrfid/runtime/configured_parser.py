@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from openrfid.core import ParseResult, ScanResult
-from openrfid.parsers import TagProcessor
+from openrfid.parsers import InvalidTagData, TagProcessor
 
 from .config import TYPE_TAG_PROCESSOR, ConfigurableEntity
 
@@ -21,7 +21,12 @@ class ConfiguredParser(ConfigurableEntity):
             self.enabled = False
 
     def parse(self, scan: ScanResult, data: bytes) -> ParseResult | None:
-        result = self.parser.parse(scan, data)
+        try:
+            result = self.parser.parse(scan, data)
+        except InvalidTagData as error:
+            # Keep the scan and let other configured parsers try this dump.
+            self.logger.warning("Invalid %s data: %s", self.name, error)
+            return None
         return (
             replace(result, source_processor=self.name) if result is not None else None
         )

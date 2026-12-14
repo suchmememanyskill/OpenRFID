@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from math import isfinite
 
@@ -31,16 +31,24 @@ def _fill_temperature(
     return Temperature(target_c=target, min_c=low, max_c=high)
 
 
-def fill_from_profile(filament: Filament, profile: TemperatureProfile) -> Filament:
+_GROUPS = frozenset({"hotend", "bed", "drying"})
+
+
+def fill_from_profile(
+    filament: Filament, profile: TemperatureProfile, *, groups: frozenset[str] = _GROUPS
+) -> Filament:
     """Fill absent settings from one profile, respecting supplied setpoints and limits."""
     printing, drying = filament.printing, filament.drying
     if profile.printing is not None:
-        current = printing or Printing()
-        printing = Printing(
-            hotend=_fill_temperature(current.hotend, profile.printing.hotend),
-            bed=_fill_temperature(current.bed, profile.printing.bed),
-        )
-    if profile.drying is not None:
+        hotend = profile.printing.hotend if "hotend" in groups else None
+        bed = profile.printing.bed if "bed" in groups else None
+        if hotend is not None or bed is not None:
+            current = printing or Printing()
+            printing = Printing(
+                hotend=_fill_temperature(current.hotend, hotend),
+                bed=_fill_temperature(current.bed, bed),
+            )
+    if "drying" in groups and profile.drying is not None:
         current = drying or Drying()
         drying = Drying(
             temperature=_fill_temperature(
@@ -56,15 +64,25 @@ def fill_from_profile(filament: Filament, profile: TemperatureProfile) -> Filame
 
 
 class FillMissingTemperatures:
-    def __init__(self, profiles: Mapping[str, TemperatureProfile] | None = None):
-        self.profiles = dict(
-            DEFAULT_TEMPERATURE_PROFILES if profiles is None else profiles
-        )
+    """Fill all missing settings or select hotend, bed and drying independently."""
+
+    def __init__(
+        self,
+        profiles: Mapping[str, TemperatureProfile] | None = None,
+        *,
+        groups: Iterable[str] = _GROUPS,
+    ):
+        self.groups = frozenset([groups] if isinstance(groups, str) else groups)
+        if not self.groups or not self.groups <= _GROUPS:
+            raise ValueError(
+                "Select one or more temperature groups from hotend, bed, drying"
+            )
+        if profiles is None:
+            profiles = DEFAULT_TEMPERATURE_PROFILES
+        self.profiles = {label.upper(): profile for label, profile in profiles.items()}
 
     def __call__(self, filament: Filament) -> Filament:
         material = filament.material
-        if material is None:
-            return filament
 
         modifiers = material.modifiers or ()
         fibers = tuple(
@@ -78,9 +96,9 @@ class FillMissingTemperatures:
             material.type,
         )
         for label in dict.fromkeys(labels):
-            profile = self.profiles.get(label)
+            profile = self.profiles.get(label.upper())
             if profile is not None:
-                return fill_from_profile(filament, profile)
+                return fill_from_profile(filament, profile, groups=self.groups)
         return filament
 
 

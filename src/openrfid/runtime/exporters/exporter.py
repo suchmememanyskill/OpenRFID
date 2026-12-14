@@ -1,7 +1,8 @@
 from abc import abstractmethod
 from enum import Enum
 
-from openrfid.core import ParseResult, ScanResult
+from openrfid.core import ProcessedResult, ScanResult
+from openrfid.middleware import Rejection
 from openrfid.runtime.config import TYPE_EXPORTER, ConfigurableEntity
 from openrfid.runtime.reader.rfid_reader import RfidReader
 
@@ -33,7 +34,7 @@ class Exporter(ConfigurableEntity):
     def export_data(
         self,
         scan: ScanResult | None,
-        result: ParseResult | None,
+        result: ProcessedResult | Rejection | None,
         reader: RfidReader,
         *,
         event: ExporterEvent,

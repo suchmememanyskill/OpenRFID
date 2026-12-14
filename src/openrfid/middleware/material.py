@@ -1,22 +1,68 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
-from openrfid.core import Filament, MaterialModifier
-from openrfid.core.valid_materials import VALID_BASE_MATERIALS
+from openrfid.core import Filament, Material, MaterialModifier
+
+from .pipeline import Rejection
+from .valid_materials import VALID_BASE_MATERIALS
 
 _FIBER_MODIFIERS = (MaterialModifier.CF, MaterialModifier.GF)
+
+
+class ReplaceMaterial:
+    """Apply one case-insensitive alias, keeping existing modifiers and diameter."""
+
+    def __init__(self, aliases: Mapping[str, str | Material]):
+        self.aliases: dict[str, Material] = {}
+        for label, target in aliases.items():
+            key = label.upper()
+            if not key.strip() or key in self.aliases:
+                raise ValueError(f"Empty or duplicate material alias {label!r}")
+            self.aliases[key] = Material(target) if isinstance(target, str) else target
+
+    def __call__(self, filament: Filament) -> Filament:
+        material = filament.material
+        target = self.aliases.get(material.type)
+        if target is None:
+            return filament
+        modifiers = material.modifiers
+        if target.modifiers:
+            modifiers = tuple(dict.fromkeys((*target.modifiers, *(modifiers or ()))))
+        diameter = material.diameter_mm
+        if diameter is None:
+            diameter = target.diameter_mm
+        return replace(filament, material=Material(target.type, modifiers, diameter))
+
+
+class SplitModifiers:
+    """Split combined modifier strings only when requested by the consumer."""
+
+    def __init__(self, separator: str | None = None):
+        if separator is not None and (not isinstance(separator, str) or not separator):
+            raise ValueError("Modifier separator must be a nonempty string")
+        self.separator = separator
+
+    def __call__(self, filament: Filament) -> Filament:
+        material = filament.material
+        if not material.modifiers:
+            return filament
+        modifiers = tuple(
+            part.strip()
+            for modifier in material.modifiers
+            for part in modifier.split(self.separator)
+            if part.strip()
+        )
+        return replace(filament, material=replace(material, modifiers=modifiers))
 
 
 def split_fiber_modifiers(filament: Filament) -> Filament:
     """Extract trailing CF and GF suffixes from a material label."""
     material = filament.material
-    if material is None:
-        return filament
 
     label = material.type
     suffixes = []
     base, _, suffix = label.rpartition("-")
-    while base and suffix in _FIBER_MODIFIERS:
+    while base.strip() and suffix in _FIBER_MODIFIERS:
         suffixes.append(suffix)
         label = base
         base, _, suffix = label.rpartition("-")
@@ -32,7 +78,7 @@ def split_fiber_modifiers(filament: Filament) -> Filament:
 def fold_fiber_modifiers(filament: Filament) -> Filament:
     """Move CF and GF into the material name for printers that expect suffixes."""
     material = filament.material
-    if material is None or not material.modifiers:
+    if not material.modifiers:
         return filament
 
     suffixes = [fiber for fiber in _FIBER_MODIFIERS if fiber in material.modifiers]
@@ -58,9 +104,12 @@ def fold_fiber_modifiers(filament: Filament) -> Filament:
 
 class RequireMaterial:
     def __init__(self, allowed: Iterable[str] = VALID_BASE_MATERIALS):
-        self.allowed = frozenset(allowed)
+        self.allowed = frozenset(label.upper() for label in allowed)
 
-    def __call__(self, filament: Filament) -> Filament | None:
-        if filament.material is None or filament.material.type not in self.allowed:
-            return None
+    def __call__(self, filament: Filament) -> Filament | Rejection:
+        if filament.material.type not in self.allowed:
+            return Rejection(
+                "unsupported_material",
+                f"Unsupported material {filament.material.type!r}",
+            )
         return filament

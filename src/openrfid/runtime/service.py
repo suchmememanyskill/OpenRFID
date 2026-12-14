@@ -1,11 +1,10 @@
 import logging
 import time
-from dataclasses import replace
 from typing import cast
 
-from openrfid.core import ParseResult, ScanResult
+from openrfid.core import ParseResult, ProcessedResult, ScanResult
 from openrfid.core.tag_types import TagType
-from openrfid.middleware import apply_middleware
+from openrfid.middleware import Rejection, process_result
 from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProcessor
 from openrfid.parsers.mifare_ultralight_tag_processor import (
     MifareUltralightTagProcessor,
@@ -56,7 +55,11 @@ class Runtime:
         self.read_retries_left = [0] * len(self.rfid_readers)
 
     def _notify_exporters(
-        self, scan: ScanResult | None, result: ParseResult | None, reader: RfidReader, event: ExporterEvent
+        self,
+        scan: ScanResult | None,
+        result: ProcessedResult | Rejection | None,
+        reader: RfidReader,
+        event: ExporterEvent,
     ):
         for exporter in self.exporters:
             if exporter.has_event(event):
@@ -65,14 +68,16 @@ class Runtime:
     def _handle_tag_read(self, result: ParseResult, reader: RfidReader):
         scan = result.scan
         uid = scan.uid.hex().upper()
-        filament = apply_middleware(result.filament, self.config.middleware)
-        if filament is None:
-            logging.info("Middleware rejected tag with UID %s on reader %s", uid, reader.name)
-            self._notify_exporters(scan, None, reader, ExporterEvent.TAG_REJECTED)
+        outcome = process_result(result, self.config.middleware)
+        if isinstance(outcome, Rejection):
+            logging.info(
+                "Rejected tag %s on %s (%s): %s", uid, reader.name, outcome.code, outcome.message
+            )
+            self._notify_exporters(scan, outcome, reader, ExporterEvent.TAG_REJECTED)
             return
 
         logging.info("Successfully read tag with UID %s on reader %s", uid, reader.name)
-        self._notify_exporters(scan, replace(result, filament=filament), reader, ExporterEvent.TAG_READ)
+        self._notify_exporters(scan, outcome, reader, ExporterEvent.TAG_READ)
 
     def start_reading_tag(self, slot: int):
         if slot < 0 or slot >= len(self.rfid_readers):

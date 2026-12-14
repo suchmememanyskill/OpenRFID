@@ -5,3 +5,5 @@ material:
 appearance:
   colors_argb:
     - 0xFF6667AB
+metadata:
+  brand: Creality

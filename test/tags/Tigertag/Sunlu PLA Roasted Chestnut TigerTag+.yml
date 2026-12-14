@@ -4,11 +4,15 @@ material:
     - Basic
   diameter_mm: 1.75
 appearance:
+  transmission_distance_mm: 0.0
   colors_argb:
     - 0xFF3E2B2E
 spool:
   nominal_filament_weight_g: 1000.0
 printing:
+  bed:
+    min_c: 50
+    max_c: 60
   hotend:
     min_c: 200.0
     max_c: 240.0
@@ -19,3 +23,5 @@ drying:
 metadata:
   brand: Sunlu
   manufacturing_date: '2025-09-28'
+  product_id: '3913615470'
+  product_type_code: '142'

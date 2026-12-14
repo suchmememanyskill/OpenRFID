@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from openrfid.core import Filament, ParseResult, ScanResult
 
 
+class InvalidTagData(ValueError):
+    """The format was recognized, but the tag cannot supply a valid filament."""
+
+
 class TagProcessor(ABC):
     format_name: str
 
@@ -13,7 +17,7 @@ class TagProcessor(ABC):
 
     @abstractmethod
     def parse(self, scan: ScanResult, data: bytes) -> ParseResult | None:
-        """Decode a recognized tag from bytes already read by the caller."""
+        """Return None for a non-match, raise InvalidTagData for an invalid match."""
         raise NotImplementedError
 
     def result(self, scan: ScanResult, filament: Filament) -> ParseResult:

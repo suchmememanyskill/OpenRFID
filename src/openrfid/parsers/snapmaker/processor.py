@@ -22,6 +22,7 @@ from openrfid.core import (
     TagType,
     Temperature,
 )
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProcessor
 
 from . import constants as Constants
@@ -49,7 +50,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
 
     def parse(self, scan_result : ScanResult, data : bytes) -> ParseResult | None:
         if scan_result.tag_type != TagType.MifareClassic1k or len(data) != Constants.M1_PROTO_TOTAL_SIZE:
-            raise ValueError("SnapmakerTagProcessor can only process Mifare Classic 1K tags")
+            return None
         
         valid_signature, rsa_version = self.__verify_signature(data)
 
@@ -57,20 +58,21 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
             return None
         
         version = self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_VERSION_POS, Constants.M1_PROTO_VERSION_LEN))
-        vendor = self.__slice(data, Constants.M1_PROTO_VENDOR_POS, Constants.M1_PROTO_VENDOR_LEN, False).decode('ascii').rstrip('\x00')
-        manufacturer = self.__slice(data, Constants.M1_PROTO_MANUFACTURER_POS, Constants.M1_PROTO_MANUFACTURER_LEN, False).decode('ascii').rstrip('\x00')
+        try:
+            vendor = self.__slice(data, Constants.M1_PROTO_VENDOR_POS, Constants.M1_PROTO_VENDOR_LEN, False).decode('ascii').rstrip('\x00')
+            manufacturer = self.__slice(data, Constants.M1_PROTO_MANUFACTURER_POS, Constants.M1_PROTO_MANUFACTURER_LEN, False).decode('ascii').rstrip('\x00')
+        except UnicodeDecodeError as error:
+            raise InvalidTagData("Invalid Snapmaker text") from error
         main_type_code = self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_MAIN_TYPE_POS, Constants.M1_PROTO_MAIN_TYPE_LEN))
         
         if main_type_code not in Constants.FILAMENT_PROTO_MAIN_TYPE_MAPPING:
-            self.logger.error("Unknown main type code: %d", main_type_code)
-            return None
+            raise InvalidTagData(f"Snapmaker: Unknown main type code: {main_type_code}")
         
         main_type = Constants.FILAMENT_PROTO_MAIN_TYPE_MAPPING[main_type_code]
         sub_type_code = self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_SUB_TYPE_POS, Constants.M1_PROTO_SUB_TYPE_LEN))
 
         if sub_type_code not in Constants.FILAMENT_PROTO_SUB_TYPE_MAPPING:
-            self.logger.error("Unknown sub type code: %d", sub_type_code)
-            return None
+            raise InvalidTagData(f"Snapmaker: Unknown sub type code: {sub_type_code}")
         
         sub_type = Constants.FILAMENT_PROTO_SUB_TYPE_MAPPING[sub_type_code]
         tray = self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_TRAY_POS, Constants.M1_PROTO_TRAY_LEN))
@@ -79,8 +81,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
         color_nums = data[Constants.M1_PROTO_COLOR_NUMS_POS]
 
         if color_nums > Constants.FILAMENT_PROTO_COLOR_NUMS_MAX:
-            self.logger.error("Invalid amount of colors: %d", color_nums)
-            return None
+            raise InvalidTagData(f"Snapmaker: Invalid amount of colors: {color_nums}")
         
         rgb_1 = (alpha << 24) | self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_RGB_1_POS, Constants.M1_PROTO_RGB_1_LEN, False))
         rgb_2 = (alpha << 24) | self.__convert_to_int(self.__slice(data, Constants.M1_PROTO_RGB_2_POS, Constants.M1_PROTO_RGB_2_LEN, False))
@@ -135,6 +136,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
         colors = [rgb_1, rgb_2, rgb_3, rgb_4, rgb_5][:color_nums]
 
         metadata = {
+            MetadataKey.BRAND: "Snapmaker",
             MetadataKey.SKU: str(sku),
             "tray": str(tray),
             "bed_type": str(bed_type),
@@ -186,7 +188,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
 
         public_key = Constants.FILAMENT_PROTO_RSA_PUBLIC_KEY_MAPPING.get(rsa_ver, None)
         if public_key is None:
-            self.logger.error("Unknown RSA key version: %d", rsa_ver)
+            self.logger.debug("Unknown RSA key version: %d", rsa_ver)
             return (False, rsa_ver)
         
         signature_read : bytes = b''
@@ -195,7 +197,7 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
 
         if not self.__verify_signature_pkcs1(public_key,
                              data[0:640], signature_read[0:256]):
-            self.logger.error("Signature verification failed for RSA key version: %d", rsa_ver)
+            self.logger.debug("Signature verification failed for RSA key version: %d", rsa_ver)
             return (False, rsa_ver)
         
         return (True, rsa_ver)
