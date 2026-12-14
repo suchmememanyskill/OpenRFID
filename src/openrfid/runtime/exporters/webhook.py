@@ -17,7 +17,14 @@ class WebhookExporter(Exporter):
         url_template = config.get("url_template", None)
         self.url_template = self.env.from_string(url_template) if url_template else None
         self.method = str(config.get("method", "POST")).upper()
-        self.headers = config.get("headers", {})
+        headers = config.get("headers", {})
+        if isinstance(headers, str):
+            headers = json.loads(headers)
+        if not isinstance(headers, dict) or not all(
+            isinstance(value, str) for value in headers.values()
+        ):
+            raise ValueError("Webhook headers must be a JSON object with string values")
+        self.headers = headers
         self.body_json = config.get("body_json", None)
         body_json_template = config.get("body_json_template", None)
         self.body_json_template = (

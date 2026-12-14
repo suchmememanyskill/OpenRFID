@@ -121,6 +121,9 @@ def main():
         cfg = configparser.ConfigParser(interpolation=None)
         cfg.read(args.config, encoding="utf-8")
         config = {section: dict(cfg.items(section)) for section in cfg.sections()}
+        for section, settings in config.items():
+            if section.partition(" ")[0] == "webhook_exporter" and "body_json" in settings:
+                settings["body_json"] = json.loads(settings["body_json"])
     else:
         parser.error("Expected a .json, .ini, or .cfg configuration file")
 

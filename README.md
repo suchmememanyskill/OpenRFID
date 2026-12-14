@@ -171,6 +171,11 @@ from the bounds, run `midpoint_hotend` after filling the range.
 
 ## Webhook events
 
+In CFG and INI files, set `headers` to a JSON object of strings, for example
+`headers = {"X-Source": "OpenRFID"}`. Use `body_json` for static JSON or
+`body_json_template` for a Jinja template. In JSON configuration files,
+use native JSON values.
+
 A successful `tag_read` includes `event`, `reader`, `scan`, `parse` and
 the processed `filament`. The physical UID is available as `scan.uid`.
 URL and body templates can also access `raw` on success, for example
