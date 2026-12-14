@@ -78,11 +78,11 @@ def test_multiple_records_and_identifier(processor, scan, payload, long):
     json.dumps(result.filament.to_dict())
 
 
-@pytest.mark.parametrize("version", [2000, 2001, 2002])
+@pytest.mark.parametrize("version", [2000, 2001, 2002, 2003, 2004, 2005])
 def test_supported_and_newer_minor_versions(processor, scan, payload, caplog, version):
     payload[:2] = version.to_bytes(2, "big")
     assert processor.parse(scan, tag(record(payload))) is not None
-    assert ("newer than supported" in caplog.text) == (version > 2001)
+    assert ("newer than supported" in caplog.text) == (version > 2004)
 
 
 @pytest.mark.parametrize("version", [0, 1003, 3000])
@@ -210,3 +210,52 @@ def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
     monkeypatch.setattr("openrfid.runtime.exporters.webhook.requests.request", capture_request)
     runtime._handle_tag_read(filament, reader)
     assert requests[0]["json"] == {"type": "PLA", "min_temp": 205}
+
+
+@pytest.mark.parametrize("version,legacy,current,grams", [
+    (2003, 216, 9999, "2160"),  # reserved bytes on pre-2.004 tags
+    (2004, 216, 0, "2160"),
+    (2004, 0, 2160, "2160"),
+    (2004, 216, 325, "325"),
+    (2004, 0, 10000, "10000"),
+    (2004, 0, 0, None),
+])
+def test_mfi_load_in_grams(processor, scan, payload, version, legacy, current, grams):
+    payload[:2] = version.to_bytes(2, "big")
+    payload[0xA9] = legacy
+    payload[0xAB:0xAD] = current.to_bytes(2, "big")
+    result = processor.parse(scan, tag(record(payload)))
+    assert result.filament.metadata.get("mfi_load_g") == grams
+
+
+def test_short_v2004_payload_retains_deprecated_load(processor, scan, payload):
+    payload[:2] = (2004).to_bytes(2, "big")
+    result = processor.parse(scan, tag(record(payload[:0xAB])))
+    assert result.filament.metadata["mfi_load_g"] == "2160"
+
+
+@pytest.mark.parametrize("version", [2001, 2002, 2003, 2004])
+def test_production_measurements_and_brand(processor, scan, payload, version):
+    payload[:2] = version.to_bytes(2, "big")
+    payload[0xA2:0xA6] = bytes.fromhex("0150 04BF")  # 336 m, 1215 g
+    filament = processor.parse(scan, tag(record(payload))).filament
+    spool = filament.to_dict()["spool"]
+    weight_key = "measured_gross_weight_g" if version >= 2004 else "measured_filament_weight_g"
+    assert spool == {
+        "nominal_filament_weight_g": 1000,
+        "filament_length_m": 336,
+        weight_key: 1215,
+    }
+    assert filament.metadata.get("chamber_target_c") == ("0" if version >= 2002 else None)
+    if version >= 2004:
+        assert filament.metadata["brand"] == "Polar Filament"
+        assert filament.manufacturer is None
+    else:
+        assert filament.manufacturer == "Polar Filament"
+        assert "brand" not in filament.metadata
+
+
+def test_missing_chamber_field_is_distinct_from_zero(processor, scan, payload):
+    payload[:2] = (2004).to_bytes(2, "big")
+    result = processor.parse(scan, tag(record(payload[:0x93])))
+    assert "chamber_target_c" not in result.filament.metadata

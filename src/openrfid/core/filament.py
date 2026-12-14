@@ -100,6 +100,7 @@ class Spool:
     measured_filament_weight_g: float | None = None
     filament_length_m: float | None = None
     reported_weight_g: float | None = None
+    measured_gross_weight_g: float | None = None
 
 
 @dataclass(frozen=True)

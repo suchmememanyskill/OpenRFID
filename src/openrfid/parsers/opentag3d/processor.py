@@ -49,12 +49,12 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
                 )
 
             data = decode_payload(payload, schema)
-            return self.__to_filament(scan, data, len(payload), schema)
+            return self.__to_filament(scan, data, len(payload), schema, version)
         except ValueError as error:
             raise InvalidTagData(f"OpenTag3D: {error}") from error
 
     def __to_filament(
-        self, scan: ScanResult, data: dict, payload_length: int, schema: dict
+        self, scan: ScanResult, data: dict, payload_length: int, schema: dict, version: int
     ) -> ParseResult:
         present = {
             field["id"]
@@ -93,7 +93,6 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
             "data_url": "data_url",
             "tolerance": "diameter_tolerance_mm",
             "nozzle_diameter": "minimum_nozzle_diameter_mm",
-            "chamber_temp": "chamber_target_c",
             "target_vso": "target_volumetric_speed_mm3_s",
             "min_vso": "min_volumetric_speed_mm3_s",
             "max_vso": "max_volumetric_speed_mm3_s",
@@ -101,17 +100,33 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
             "empty_spool_weight": "empty_spool_weight_g",
             "spool_core_diameter": "spool_core_diameter_mm",
             "mfi_temp": "mfi_temperature_c",
-            "mfi_load": "mfi_load_g",
             "mfi_value": "mfi_value_g_min",
         }
         metadata = {key: str(data[field]) for field, key in metadata_keys.items() if data[field]}
+        # Both load fields decode to kg. Before 2.004 the new bytes were reserved.
+        load_kg = data["mfi_load"] if version >= 2004 else 0
+        load_kg = load_kg or data["deprecated_mfi_load"]
+        if load_kg:
+            metadata["mfi_load_g"] = str(round(load_kg * 1000))
+
+        if data["chamber_temp"] or (version >= 2002 and "chamber_temp" in present):
+            # Zero explicitly means no chamber heating.
+            metadata["chamber_target_c"] = str(data["chamber_temp"])
+
+        manufacturer = data["manufacturer"] or None
+        measured_weight = data["measured_weight"] or None
+        # The current schema identifies a brand, which can be a product family.
+        if version >= 2004 and manufacturer:
+            metadata[MetadataKey.BRAND] = manufacturer
+            manufacturer = None
+
         modifiers = (data["material_mod"],) if data["material_mod"] else None
         material = Material(data["material"], modifiers, data["diameter"] or None)
 
         return self.result(
             scan,
             Filament(
-                manufacturer=data["manufacturer"] or None,
+                manufacturer=manufacturer,
                 material=material,
                 appearance=Appearance(
                     colors_argb=tuple(colors) if colors else None,
@@ -119,7 +134,8 @@ class OpenTag3DTagProcessor(NdefTagProcessor):
                 ),
                 spool=Spool(
                     nominal_filament_weight_g=data["weight"] or None,
-                    measured_filament_weight_g=data["measured_weight"] or None,
+                    measured_filament_weight_g=measured_weight if version < 2004 else None,
+                    measured_gross_weight_g=measured_weight if version >= 2004 else None,
                     filament_length_m=data["measured_length"] or None,
                 ),
                 printing=Printing(hotend=hotend, bed=bed),

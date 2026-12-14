@@ -35,6 +35,7 @@ measured_weight: 0
 spool_core_diameter: 80
 td: 0.0
 mfi_temp: 210
-mfi_load: 2160
+deprecated_mfi_load: 2.16
+mfi_load: 0.0
 mfi_value: 60
 data_url: pfil.us?k=D0j-FYG5
