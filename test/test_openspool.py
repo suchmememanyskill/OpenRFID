@@ -45,3 +45,34 @@ def test_alpha_number_is_decimal_string_is_hex(alpha, expected):
 
 def test_missing_alpha_is_opaque():
     assert decode().appearance.colors_argb == (0xFFFF0000,)
+
+
+def test_additional_colors_preserve_order_and_alpha_without_printer_limit():
+    colors = [
+        "#0000FF",
+        None,
+        False,
+        123456,
+        "xyz",
+        "11111111",
+        "00FF00",
+        "000000",
+        "FFFFFF",
+        "333333",
+    ]
+    filament = decode(alpha=128, additional_color_hexes=colors)
+    assert filament.appearance.colors_argb == (
+        0x80FF0000,
+        0x800000FF,
+        0x8000FF00,
+        0x80000000,
+        0x80FFFFFF,
+        0x80333333,
+    )
+
+
+def test_optional_colors_are_independent():
+    assert decode(
+        color_hex=None, additional_color_hexes=["aabbcc"]
+    ).appearance.colors_argb == (0xFFAABBCC,)
+    assert decode(color_hex="oops", additional_color_hexes="aabbcc").appearance is None

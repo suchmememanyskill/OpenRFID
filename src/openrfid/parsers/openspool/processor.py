@@ -1,4 +1,5 @@
 import json
+import re
 
 from openrfid.core import (
     Appearance,
@@ -36,9 +37,7 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             subtype = data.get("subtype") or ""
             if not isinstance(subtype, str):
                 raise ValueError("Invalid material subtype")
-            color_hex = self.__parse_color_hex(data.get("color_hex"))
-            alpha = self._parse_alpha(data.get("alpha", 255))
-            color_argb = (alpha << 24) | color_hex if color_hex is not None else None
+            colors = self._colors(data)
 
             try:
                 diameter_mm = float(data["diameter"])
@@ -66,9 +65,7 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             scan,
             Filament(
                 material=material,
-                appearance=Appearance(colors_argb=(color_argb,))
-                if color_argb is not None
-                else None,
+                appearance=Appearance(colors_argb=colors) if colors else None,
                 spool=Spool(nominal_filament_weight_g=weight_grams)
                 if weight_grams is not None
                 else None,
@@ -102,11 +99,14 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             return 255
         return max(0, min(255, alpha))
 
-    def __parse_color_hex(self, value: str):
-        try:
-            hex_str = str(value)
-            if hex_str.startswith("#"):
-                hex_str = hex_str[1:]
-            return int(hex_str, 16)
-        except (ValueError, TypeError):
-            return None
+    def _colors(self, data: dict) -> tuple[int, ...]:
+        alpha = self._parse_alpha(data.get("alpha", 255))
+        values = [data.get("color_hex")]
+        extra = data.get("additional_color_hexes")
+        if isinstance(extra, list):
+            values.extend(extra)
+        return tuple(
+            (alpha << 24) | int(value.removeprefix("#"), 16)
+            for value in values
+            if isinstance(value, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", value)
+        )
