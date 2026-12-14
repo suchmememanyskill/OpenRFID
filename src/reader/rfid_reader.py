@@ -10,7 +10,9 @@ class RfidReader(ConfigurableEntity):
         self.last_read_uid : str|None = None
 
     @abstractmethod
-    def start_session(self):
+    def start_session(self, cw_gsp: int | None = None, cw_gsn: int | None = None):
+        """Power up the reader. cw_gsp/cw_gsn optionally override the transmitter drive
+        (FM175xx CWGsP 1..0x3F, CWGsN 1..0xF); None keeps the reader default (full drive)."""
         raise NotImplementedError("Subclasses must implement this method")
     
     @abstractmethod
