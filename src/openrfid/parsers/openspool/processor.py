@@ -37,7 +37,7 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             if not isinstance(subtype, str):
                 raise ValueError("Invalid material subtype")
             color_hex = self.__parse_color_hex(data.get("color_hex"))
-            alpha = max(0, min(255, int(data.get("alpha", "FF"), 16)))
+            alpha = self._parse_alpha(data.get("alpha", 255))
             color_argb = (alpha << 24) | color_hex if color_hex is not None else None
 
             try:
@@ -88,6 +88,19 @@ class OpenspoolTagProcessor(NdefTagProcessor):
         if low is None and high is None:
             return None
         return Temperature(min_c=low, max_c=high)
+
+    @staticmethod
+    def _parse_alpha(value: object) -> int:
+        try:
+            if isinstance(value, str):
+                alpha = int(value.strip().removeprefix("#"), 16)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                alpha = int(value)
+            else:
+                return 255
+        except (ValueError, OverflowError):
+            return 255
+        return max(0, min(255, alpha))
 
     def __parse_color_hex(self, value: str):
         try:
