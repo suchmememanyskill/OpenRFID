@@ -1,10 +1,13 @@
-from openrfid.runtime.controllers.controller import Controller
-import socket
-from abc import abstractmethod
 import json
-from typing import Any
 import os
+import socket
 import time
+from abc import abstractmethod
+from typing import Any
+
+from openrfid.runtime.controllers.controller import Controller
+from openrfid.runtime.moonraker import MESSAGE_TERMINATOR, encode_message
+
 
 class MoonrakerController(Controller):
     def __init__(self, config: dict):
@@ -22,6 +25,7 @@ class MoonrakerController(Controller):
             self.logger.warning(f"Moonraker socket not found at {self.moonraker_socket_path}")
             return
 
+        self.buffer = b""
         self.socket.connect(self.moonraker_socket_path)
         time.sleep(0.1)
         self.on_connect()
@@ -33,8 +37,8 @@ class MoonrakerController(Controller):
             
             self.buffer += data
 
-            while b'\x03' in self.buffer:
-                message_data, self.buffer = self.buffer.split(b'\x03', 1)
+            while MESSAGE_TERMINATOR in self.buffer:
+                message_data, self.buffer = self.buffer.split(MESSAGE_TERMINATOR, 1)
                 try:
                     message = json.loads(message_data.decode("utf-8").strip())
                     self.on_message(message)
@@ -53,8 +57,7 @@ class MoonrakerController(Controller):
             time.sleep(5)
 
     def send_message(self, message: Any):
-        message_str = json.dumps(message)
-        self.socket.sendall(message_str.encode("utf-8") + b'\x03')
+        self.socket.sendall(encode_message(message))
 
     def on_connect(self):
         """Called when the socket connection is established."""

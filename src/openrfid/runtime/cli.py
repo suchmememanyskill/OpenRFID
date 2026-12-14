@@ -24,6 +24,7 @@ from .controllers.moonraker_on_property_change import (
     MoonrakerOnPropertyChangeController,
 )
 from .controllers.moonraker_remote_method import MoonrakerRemoteMethodController
+from .exporters.moonraker_socket import MoonrakerSocketExporter
 from .exporters.webhook import WebhookExporter
 from .service import Runtime
 
@@ -99,6 +100,8 @@ def create_configurable_entity(
                 key=config.get("key"), encryption_key=config.get("encryption_key")
             )
             return ConfiguredParser(config, parser, requires_key=True)
+        case "moonraker_socket_exporter":
+            return MoonrakerSocketExporter(config)
         case "webhook_exporter":
             return WebhookExporter(config)
         case "moonraker_remote_method":

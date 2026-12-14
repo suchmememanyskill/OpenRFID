@@ -204,3 +204,22 @@ is also available as `metadata.multi_color_mode`.
 OpenSpool colors include valid `additional_color_hexes` in order. Numeric
 alpha is decimal, string alpha is hexadecimal, and missing or malformed
 alpha defaults to opaque. The U1 webhook example sends only the first color.
+
+## Moonraker Unix socket exporter
+
+Use the same events and template variables as a webhook, including `raw`
+on success and `rejection` on rejection. For example, to clear a U1 slot
+when a tag is absent, replace the corresponding webhook with this section.
+
+```ini
+[moonraker_socket_exporter clear_slot]
+event = tag_not_present
+moonraker_socket_path = /oem/printer_data/comms/moonraker.sock
+rpc_method = printer.filament_detect.set
+params_json_template = {"channel": {{ reader.slot }}, "info": {}}
+timeout = 5
+```
+
+Set `params_json` for static parameters (a JSON object or array). Omit both
+parameter settings to send a request without parameters. The timeout covers
+the connection and the wait for the matching response. Errors are logged.
