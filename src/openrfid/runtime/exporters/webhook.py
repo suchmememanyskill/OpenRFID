@@ -12,7 +12,7 @@ from openrfid.runtime.reader.rfid_reader import RfidReader
 class WebhookExporter(Exporter):
     def __init__(self, config: dict):
         super().__init__(config)
-        self.env = jinja2.Environment()
+        self.env = jinja2.Environment(undefined=jinja2.ChainableUndefined)
         self.url = config.get("url", None)
         url_template = config.get("url_template", None)
         self.url_template = self.env.from_string(url_template) if url_template else None

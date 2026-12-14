@@ -11,8 +11,8 @@ requires-python = ">=3.11"
 dependencies = ["cryptography"]
 
 [project.optional-dependencies]
-runtime = ["requests", "jinja2", "spidev; sys_platform == 'linux'"]
-test = ["pytest", "PyYAML", "requests", "jinja2"]
+runtime = ["requests", "jinja2>=2.11", "spidev; sys_platform == 'linux'"]
+test = ["pytest", "PyYAML", "requests", "jinja2>=2.11"]
 
 [project.scripts]
 openrfid = "openrfid.runtime.cli:main"

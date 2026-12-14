@@ -4,6 +4,7 @@ from math import isfinite
 
 from openrfid.core import Drying, Filament, MaterialModifier, Printing, Temperature
 
+from .material import MATERIAL_ALIASES
 from .profiles import DEFAULT_TEMPERATURE_PROFILES, TemperatureProfile
 
 
@@ -30,6 +31,13 @@ def _fill_temperature(
             target = profile_target
     return Temperature(target_c=target, min_c=low, max_c=high)
 
+
+# Reuse the original profile name even when normalization added a modifier
+# alongside an existing product variant.
+_PROFILE_ALIASES = {
+    (base, modifier.upper()): label
+    for label, (base, modifier) in MATERIAL_ALIASES.items()
+}
 
 _GROUPS = frozenset({"hotend", "bed", "drying"})
 
@@ -90,11 +98,14 @@ class FillMissingTemperatures:
             for modifier in modifiers
             if modifier in (MaterialModifier.CF, MaterialModifier.GF)
         )
-        labels = (
-            ("-".join((material.type, *modifiers))),
-            ("-".join((material.type, *fibers))),
-            material.type,
-        )
+        labels = ["-".join((material.type, *modifiers))]
+        for modifier in modifiers:
+            alias = _PROFILE_ALIASES.get((material.type, modifier.upper()))
+            if alias is not None:
+                labels.append(alias)
+        if fibers:
+            labels.append("-".join((material.type, *fibers)))
+        labels.append(material.type)
         for label in dict.fromkeys(labels):
             profile = self.profiles.get(label.upper())
             if profile is not None:

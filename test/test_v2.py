@@ -21,20 +21,85 @@ from openrfid.middleware import (
     FillTemperatureMidpoints,
     TemperatureProfile,
     apply_middleware,
+    normalize_material,
     process_result,
     split_fiber_modifiers,
 )
 from openrfid.parsers.anycubic import AnycubicTagProcessor
+from openrfid.parsers.bambu import BambuTagProcessor
 from openrfid.parsers.creality import CrealityTagProcessor
 from openrfid.parsers.qidi import QidiTagProcessor
 from openrfid.parsers.snapmaker import SnapmakerTagProcessor
 from openrfid.runtime.cli import consume_config
-from openrfid.runtime.config.configuration import Configuration, named_middleware
+from openrfid.runtime.config.configuration import Configuration
 from openrfid.runtime.exporters import webhook
 from openrfid.runtime.exporters.exporter import ExporterEvent
 from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
 
 FIXTURES = Path(__file__).parent / "tags"
+
+
+@pytest.fixture
+def u1_config():
+    cfg = ConfigParser(interpolation=None)
+    cfg.read(FIXTURES.parents[1] / "examples/u1.cfg")
+    configuration = Configuration({**cfg["configuration"], "__name": "u1"})
+    exporter = webhook.WebhookExporter(
+        {**cfg["webhook_exporter success_exporter"], "__name": "u1"}
+    )
+    return configuration, exporter
+
+
+def parse_bambu_material(code, tag_type, detail):
+    scan = ScanResult(TagType.MifareClassic1k, b"\x01\x02\x03\x04", b"", b"", b"")
+    data = bytearray((FIXTURES / "Bambu/PLA-Basic-Bronze.bin").read_bytes())
+    data[24:32] = code.encode().ljust(8, b"\x00")
+    data[32:48] = tag_type.encode().ljust(16, b"\x00")
+    data[64:80] = detail.encode().ljust(16, b"\x00")
+    return BambuTagProcessor().parse(scan, bytes(data))
+
+
+# Material fields from queengooborg/Bambu-Lab-RFID-Library, Support Material.
+@pytest.mark.parametrize(
+    "code, tag_type, detail, expected",
+    [
+        ("GFS06", "ABS-S", "Support for ABS", "ABS"),
+        ("GFS03", "PA-S", "Support For PA", "PA"),
+        ("GFS01", "Support", "Support G", "PA"),
+        ("GFS00", "Support", "Support W", "PLA"),
+        ("GFS00", "PLA-S", "Support W", "PLA"),
+        ("GFS02", "PLA-S", "Support For PLA", "PLA"),
+        ("GFS05", "PLA-S", "Support for PLA", "PLA"),
+    ],
+)
+def test_bambu_support_fields_through_u1_pipeline(
+    code, tag_type, detail, expected, u1_config
+):
+    parsed = parse_bambu_material(code, tag_type, detail)
+    configuration, _ = u1_config
+    result = process_result(parsed, configuration.middleware)
+    assert result.raw.material == Material(f"{expected}-S", diameter_mm=1.75)
+    assert result.raw.metadata["filament_type"] == tag_type
+    assert result.raw.metadata["detailed_type"] == detail
+    assert result.filament.material == Material(expected, ("Support",), 1.75)
+
+
+@pytest.mark.parametrize(
+    "code, tag_type, detail, expected",
+    [
+        ("GFS04", "PVA", "PVA", Material("PVA", diameter_mm=1.75)),
+        (
+            "GFS00",
+            "Support",
+            "Support Unknown",
+            Material("SUPPORT", ("Unknown",), 1.75),
+        ),
+    ],
+)
+def test_bambu_only_resolves_known_support_pairs(code, tag_type, detail, expected):
+    filament = parse_bambu_material(code, tag_type, detail).filament
+    assert filament.material == expected
+    assert normalize_material(filament) is filament
 
 
 def test_standalone_qidi_and_snapmaker_reads():
@@ -368,9 +433,41 @@ def test_unknown_application_middleware_is_reported_at_startup():
         Configuration({"__name": "configuration", "middleware": "unknown"})
 
 
+def test_webhook_templates_default_missing_nested_fields_and_preserve_zero(monkeypatch):
+    exporter = webhook.WebhookExporter(
+        {
+            "__name": "report",
+            "event": "tag_read",
+            "url_template": "https://example.test/{{ raw.metadata.sku | default('unknown') }}",
+            "body_json_template": """{
+                "min": {{ filament.printing.hotend.min_c | default(none) | tojson }},
+                "bed": {{ filament.printing.bed.target_c | default(60) }}
+            }""",
+        }
+    )
+    scan = ScanResult(TagType.MifareUltralight, b"\x01", b"", b"", b"")
+    filament = Filament(Material("PLA"), printing=Printing(bed=Temperature(target_c=0)))
+    result = process_result(ParseResult(filament, scan, "test", "test"), [])
+    sent = []
+
+    def send(**kwargs):
+        sent.append((kwargs["url"], kwargs["json"]))
+        return SimpleNamespace(raise_for_status=lambda: None)
+
+    monkeypatch.setattr(webhook.requests, "request", send)
+    exporter.export_data(
+        scan,
+        result,
+        SimpleNamespace(name="reader", slot=0),
+        event=ExporterEvent.TAG_READ,
+    )
+    assert sent == [("https://example.test/unknown", {"min": None, "bed": 0})]
+
+
 @pytest.mark.parametrize(
     ("filament", "expected_info"),
     [
+        (Filament(Material("PCL")), {"type": "PCL"}),
         (
             Filament(Material("PLA")),
             {"type": "PLA", "bed_temp": 60, "min_temp": 190, "max_temp": 240},
@@ -395,8 +492,22 @@ def test_unknown_application_middleware_is_reported_at_startup():
                 "max_temp": 240,
             },
         ),
-        (Filament(Material("PLA-S")), {"type": "PLA", "bed_temp": 45}),
-        (Filament(Material("TPU-AMS")), {"type": "TPU", "bed_temp": 33}),
+        (
+            Filament(Material("PLA-S")),
+            {"type": "PLA", "subtype": "Support", "bed_temp": 45},
+        ),
+        (
+            Filament(Material("ABS-S")),
+            {"type": "ABS", "subtype": "Support", "bed_temp": 95},
+        ),
+        (
+            Filament(Material("PA-S")),
+            {"type": "PA", "subtype": "Support", "bed_temp": 110},
+        ),
+        (
+            Filament(Material("TPU-AMS")),
+            {"type": "TPU", "subtype": "AMS", "bed_temp": 33},
+        ),
         (
             Filament(
                 appearance=Appearance(colors_argb=(0x80224466,)),
@@ -420,20 +531,10 @@ def test_unknown_application_middleware_is_reported_at_startup():
     ],
 )
 def test_u1_template_uses_structured_filament_and_physical_uid(
-    filament, expected_info, monkeypatch
+    filament, expected_info, monkeypatch, u1_config
 ):
-    cfg = ConfigParser(interpolation=None)
-    cfg.read(FIXTURES.parents[1] / "examples/u1.cfg")
-    exporter = webhook.WebhookExporter(
-        {**cfg["webhook_exporter success_exporter"], "__name": "u1"}
-    )
+    configuration, exporter = u1_config
     scan = ScanResult(TagType.MifareUltralight, b"\x04\xab\x12\x34", b"", b"", b"")
-    named = named_middleware(
-        {k: cfg[k] for k in cfg.sections() if k.startswith("replace_material ")}
-    )
-    configuration = Configuration(
-        {**cfg["configuration"], "__name": "configuration"}, named
-    )
     result = process_result(
         ParseResult(filament, scan, "test", "test"), configuration.middleware
     )

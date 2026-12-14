@@ -5,6 +5,7 @@ from .material import (
     RequireMaterial,
     SplitModifiers,
     fold_fiber_modifiers,
+    normalize_material,
     split_fiber_modifiers,
 )
 from .pipeline import FilamentMiddleware, Rejection, apply_middleware, process_result
@@ -22,6 +23,7 @@ __all__ = [
     "TemperatureProfile",
     "apply_middleware",
     "fold_fiber_modifiers",
+    "normalize_material",
     "process_result",
     "split_fiber_modifiers",
 ]

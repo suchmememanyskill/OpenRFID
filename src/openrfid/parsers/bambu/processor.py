@@ -22,6 +22,17 @@ from openrfid.parsers.mifare_classic_tag_processor import MifareClassicTagProces
 
 from . import constants as Constants
 
+# Block 4 describes the support material itself. Older tags use the
+# generic type "Support" in block 2 and identify the product by W or G.
+_SUPPORT_LABELS = {
+    ("ABS-S", "SUPPORT FOR ABS"): "ABS-S",
+    ("PA-S", "SUPPORT FOR PA"): "PA-S",
+    ("PLA-S", "SUPPORT FOR PLA"): "PLA-S",
+    ("PLA-S", "SUPPORT W"): "PLA-S",
+    ("SUPPORT", "SUPPORT W"): "PLA-S",
+    ("SUPPORT", "SUPPORT G"): "PA-S",
+}
+
 
 class BambuTagProcessor(MifareClassicTagProcessor):
     format_name = "bambu"
@@ -120,12 +131,26 @@ class BambuTagProcessor(MifareClassicTagProcessor):
         # Parse production date from format: YYYY_MM_DD_HH_MM
         manufacturing_date = self.__parse_production_date(production_datetime)
 
-        filament_modifier = detailed_type[len(filament_type):].strip() if detailed_type.startswith(filament_type) else detailed_type
+        metadata = {MetadataKey.BRAND: "Bambu", "bed_type": str(bed_temp_type)}
+        support_label = _SUPPORT_LABELS.get((filament_type.upper(), detailed_type.upper()))
+        if support_label:
+            metadata["filament_type"] = filament_type
+            metadata["detailed_type"] = detailed_type
+            material = Material(support_label, diameter_mm=diameter_mm or None)
+        else:
+            modifier = detailed_type
+            if detailed_type.startswith(filament_type):
+                modifier = detailed_type[len(filament_type):].strip()
+            material = Material(
+                filament_type,
+                (modifier,) if modifier and modifier != filament_type else None,
+                diameter_mm or None,
+            )
         
         self.logger.debug("Found Bambu Lab filament tag:")
         self.logger.debug(" Filament Type: %s", filament_type)
         self.logger.debug(" Detailed Type: %s", detailed_type)
-        self.logger.debug(" Filament Modifier: %s", filament_modifier)
+        self.logger.debug(" Decoded material: %s", material)
         self.logger.debug(" Material Variant ID: %s", material_variant_id)
         self.logger.debug(" Material ID: %s", material_id)
         self.logger.debug(" Color (ARGB): 0x%08X", argb_color)
@@ -142,17 +167,12 @@ class BambuTagProcessor(MifareClassicTagProcessor):
         self.logger.debug(" Manufacturing Date: %s", manufacturing_date)
         self.logger.debug(" Color Count: %d", color_count)
         
-        metadata = {MetadataKey.BRAND: "Bambu", "bed_type": str(bed_temp_type)}
         if manufacturing_date:
             metadata[MetadataKey.MANUFACTURING_DATE] = manufacturing_date
         return self.result(
             scan_result,
             Filament(
-                material=Material(
-                    filament_type,
-                    (filament_modifier,) if filament_modifier and filament_modifier != filament_type else None,
-                    diameter_mm or None,
-                ),
+                material=material,
                 spool=Spool(reported_weight_g=weight_grams) if weight_grams else None,
                 appearance=Appearance(colors_argb=tuple(colors)),
                 printing=Printing(Temperature(min_c=hotend_min_temp or None, max_c=hotend_max_temp or None),

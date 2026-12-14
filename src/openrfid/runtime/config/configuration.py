@@ -7,6 +7,7 @@ from openrfid.middleware import (
     RequireMaterial,
     SplitModifiers,
     fold_fiber_modifiers,
+    normalize_material,
     split_fiber_modifiers,
 )
 
@@ -62,6 +63,7 @@ class Configuration(ConfigurableEntity):
 
         allowed_materials = self.get_str_array_from_config("allowed_materials", True)
         steps: dict[str, FilamentMiddleware] = {
+            "normalize_material": normalize_material,
             "split_modifiers": SplitModifiers(),
             "fill_missing_temperatures": FillMissingTemperatures(),
             "fill_missing_hotend": FillMissingTemperatures(groups="hotend"),

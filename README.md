@@ -60,21 +60,25 @@ doesn't establish who made the filament. The `manufacturer` and
 
 ## Interpret a decoded filament
 
-Parsers decode format-specific fields and retain text labels such as `PLA-S`.
+Parsers decode format-specific fields. The Bambu parser resolves known
+support descriptions, including Support W (`PLA-S`) and Support G (`PA-S`).
+It preserves the original strings in `metadata.filament_type` and
+`metadata.detailed_type` for those tags. PVA stays separate.
+
 Choose the interpretation for your application by supplying an ordered list
 of functions. Each step takes a `Filament` and returns a `Filament` or
 `Rejection(code, message)`. The first rejection stops the pipeline.
 
 ```python
 from openrfid.middleware import (
-    FillMissingTemperatures, Rejection,
-    ReplaceMaterial, RequireMaterial, process_result,
+    FillMissingTemperatures, Rejection, RequireMaterial,
+    normalize_material, process_result,
 )
 
 def prepare_for_printer(parsed):
     outcome = process_result(parsed, [
+        normalize_material,
         FillMissingTemperatures(),
-        ReplaceMaterial({"PLA-S": "PLA"}),
         RequireMaterial({"PLA", "PETG"}),
     ])
     if isinstance(outcome, Rejection):
@@ -98,53 +102,64 @@ the list is empty. Named steps can be defined before or after the configuration.
 ```ini
 [configuration]
 middleware =
-    modifiers, split_fiber_modifiers,
-    fill_missing_temperatures, midpoint_bed, labels,
+    normalize_material, split_modifiers, split_fiber_modifiers,
+    fill_missing_hotend, fill_missing_bed, midpoint_bed,
     fold_fiber_modifiers, supported
 
-[replace_material modifiers]
-PLA+ = PLA, +
-
-[replace_material labels]
-PLA-S = PLA
-TPU-AMS = TPU
-
 [require_material supported]
-allowed = PLA, PLA-CF, PETG, TPU
+allowed = ABS, PA, PLA, PLA-CF, PETG, TPU
 
 [webhook_exporter printer]
 events = tag_read, tag_rejected
 url = http://localhost/printer/filament
 ```
 
-Order matters. Here `PLA-S` gets its own bed target of 45 °C before the
-printer receives `PLA`. Mapping it first would pick the PLA profile of 60 °C.
-An explicit bed target from the tag always takes precedence.
+### Built-in middleware
+
+| Step | Effect |
+| --- | --- |
+| `normalize_material` | Expands known labels into a base type and modifier. Existing modifiers and diameter are preserved. |
+| `split_modifiers` | Splits each modifier on whitespace, keeping the order. |
+| `split_fiber_modifiers` | Moves trailing `-CF` and `-GF` suffixes from the type into modifiers. |
+| `fold_fiber_modifiers` | Moves `CF` and `GF` modifiers back into the type for printers that expect suffixes. |
+| `fill_missing_hotend` | Fills missing hotend settings from the matching profile. |
+| `fill_missing_bed` | Fills missing bed settings from the matching profile. |
+| `fill_missing_drying` | Fills missing drying temperature and duration. |
+| `fill_missing_temperatures` | Fills all three groups in one step. |
+| `midpoint_hotend` | Calculates a missing hotend target from two finite, ordered bounds. |
+| `midpoint_bed` | Calculates a missing bed target from two finite, ordered bounds. |
+| `require_material` | Rejects types outside `allowed_materials` in `[configuration]`, defaulting to OpenRFID's known materials. |
+
+`normalize_material` matches complete labels. It turns `PLA+` into `PLA` with
+`+`, `TPU-AMS` into `TPU` with `AMS`, and `PLA-S`, `ABS-S` and `PA-S` into their
+base types with `Support`. Unknown labels pass through unchanged.
+
+### Named middleware
+
+Use the section name in the pipeline, as with `supported` above.
 
 - `[replace_material name]` maps a case-insensitive label to a type followed
   by optional comma-separated modifiers. The step preserves the original
-  diameter and adds any new modifiers before the existing ones.
-- `split_modifiers` splits combined modifier strings on whitespace. A named
-  `[split_modifiers name]` section can set a different literal `separator`.
-- `split_fiber_modifiers` moves trailing CF and GF suffixes into modifiers.
-  Run it before profile lookup to allow fallback to the base material.
-- `fill_missing_temperatures` fills missing hotend, bed and drying settings
-  from a material profile. Use `fill_missing_hotend`, `fill_missing_bed` or
-  `fill_missing_drying` individually or together to select specific groups.
-  Drying includes both temperature and duration.
-- `midpoint_hotend` and `midpoint_bed` fill an absent target from both bounds.
-- `fold_fiber_modifiers` moves CF and GF into the material label.
-- `require_material` checks the current type against `allowed_materials` in
-  `[configuration]` or OpenRFID's known materials if omitted. A named
-  `[require_material name]` section uses its own `allowed` list.
+  diameter and adds new modifiers before existing ones. To override a built-in
+  mapping, place your step before `normalize_material`.
+- `[split_modifiers name]` accepts a literal `separator` instead of whitespace.
+- `[require_material name]` checks the current type against its own `allowed` list.
+  Place it after `fold_fiber_modifiers` to validate labels such as `PLA-CF`.
+
+### Temperature profiles
 
 For example, `middleware = fill_missing_hotend, fill_missing_drying` leaves
 the bed settings untouched. In Python, use
 `FillMissingTemperatures(groups=("hotend", "drying"))` or pass a single name
 such as `groups="bed"`. You can also supply your own profiles as the first argument.
 
-The first matching profile wins, starting with the full material and modifiers,
-then just the fiber modifiers, then the base type. Built-in hotend ranges
+The first matching profile wins. Lookup tries the full type and modifiers,
+then the original alias for a recognized modifier, then just the fiber
+modifiers, then the base type. For example, `PLA` with `Support` uses the
+`PLA-S` bed target of 45 °C, while ordinary `PLA` uses 60 °C. Values supplied by
+the tag take precedence.
+
+Built-in hotend ranges
 come from the v1 Creality presets and apply across tag formats. Generic TPU
 uses the overlap of the two presets (210–240 °C), while TPU-HP uses 190–240 °C.
 Profiles without a hotend range leave it unset. To calculate a missing target
@@ -156,6 +171,11 @@ A successful `tag_read` includes `event`, `reader`, `scan`, `parse` and
 the processed `filament`. The physical UID is available as `scan.uid`.
 URL and body templates can also access `raw` on success, for example
 `{{ raw.material.type | tojson }}`. Default webhook bodies omit `raw`.
+
+URL and body templates use Jinja's `ChainableUndefined`. For example,
+`{{ filament.printing.hotend.min_c | default(0) }}` returns 0 even when
+`printing` or `hotend` is absent. Use `is defined` to omit a missing field
+while keeping an explicit zero. A misspelled field also triggers the fallback.
 
 A `tag_rejected` webhook includes the scan, a null filament and a
 `rejection` object with `code` and `message`. When no decoder can produce

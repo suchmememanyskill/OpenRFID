@@ -34,6 +34,23 @@ class ReplaceMaterial:
         return replace(filament, material=Material(target.type, modifiers, diameter))
 
 
+# Each entry maps a complete tag label to a base type and one modifier.
+MATERIAL_ALIASES = {
+    "PLA+": ("PLA", "+"),
+    "PLA-S": ("PLA", "Support"),
+    "ABS-S": ("ABS", "Support"),
+    "PA-S": ("PA", "Support"),
+    "TPU-AMS": ("TPU", "AMS"),
+}
+
+normalize_material = ReplaceMaterial(
+    {
+        label: Material(base, (modifier,))
+        for label, (base, modifier) in MATERIAL_ALIASES.items()
+    }
+)
+
+
 class SplitModifiers:
     """Split combined modifier strings only when requested by the consumer."""
 

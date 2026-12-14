@@ -25,6 +25,7 @@ from openrfid.middleware import (
     TemperatureProfile,
     apply_middleware,
     fold_fiber_modifiers,
+    normalize_material,
     process_result,
     split_fiber_modifiers,
 )
@@ -73,6 +74,18 @@ def test_material_lookup_is_case_insensitive():
     assert result.printing.bed.target_c == 45
 
 
+def test_named_replacement_can_override_builtin_alias(monkeypatch):
+    monkeypatch.setattr(config_manager, "LOADED_MODULES", [])
+    runtime = consume_config(
+        {
+            "configuration": {"middleware": "custom, normalize_material"},
+            "replace_material custom": {"TPU-AMS": "TPU"},
+        }
+    )
+    result = apply_middleware(Filament(Material("TPU-AMS")), runtime.config.middleware)
+    assert result.material == Material("TPU")
+
+
 def test_metadata_is_an_immutable_snapshot():
     source = {"sku": "001234"}
     filament = Filament(Material("PLA"), metadata=source)
@@ -98,6 +111,16 @@ def test_metadata_is_an_immutable_snapshot():
             Material("PLA+", ("RAPID",), 1.75),
             Material("PLA", ("+", "RAPID"), 1.75),
         ),
+        (normalize_material, Material("PLA+"), Material("PLA", ("+",))),
+        (normalize_material, Material("ABS-S"), Material("ABS", ("Support",))),
+        (normalize_material, Material("PA-S"), Material("PA", ("Support",))),
+        (normalize_material, Material("PLA-S"), Material("PLA", ("Support",))),
+        (normalize_material, Material("TPU-AMS"), Material("TPU", ("AMS",))),
+        (
+            normalize_material,
+            Material("pla-s", ("Support", "HF"), 1.75),
+            Material("PLA", ("Support", "HF"), 1.75),
+        ),
         (split_fiber_modifiers, Material("PPA-CF"), Material("PPA", ("CF",))),
         (fold_fiber_modifiers, Material("PPA", ("CF",)), Material("PPA-CF", ())),
         (fold_fiber_modifiers, Material("PLA", ("GF",)), Material("PLA-GF", ())),
@@ -111,6 +134,32 @@ def test_normalization_is_opt_in_and_repeatable(step, initial, expected):
     assert step(normalized) == normalized
     assert original.material == initial
     assert RequireMaterial()(normalized) is normalized
+
+
+@pytest.mark.parametrize("label", ["PLA-S", "ABS-S", "PA-S", "TPU-AMS"])
+def test_normalized_material_keeps_its_specialized_temperature_profile(label):
+    fill = FillMissingTemperatures()
+    original = Filament(Material(label))
+    expected = fill(original)
+    normalized = normalize_material(original)
+    assert fill(normalized) == normalize_material(expected)
+    assert fill(normalized).printing.hotend is None
+
+
+def test_normalized_profile_precedence_with_additional_modifiers():
+    filament = normalize_material(Filament(Material("PLA-S", ("HF",))))
+    assert FillMissingTemperatures()(filament).printing.bed.target_c == 45
+    profiles = {
+        "PLA-S": TemperatureProfile(Printing(bed=Temperature(target_c=45))),
+        "PLA-Support-HF": TemperatureProfile(Printing(bed=Temperature(target_c=50))),
+    }
+    assert FillMissingTemperatures(profiles)(filament).printing.bed.target_c == 50
+
+
+def test_normalization_only_matches_known_labels():
+    for label in ("PLA-CF", "PLA-HF", "SUPPORT", "UNKNOWN-S"):
+        filament = Filament(Material(label))
+        assert normalize_material(filament) is filament
 
 
 def test_first_rejection_stops_the_pipeline():
@@ -129,16 +178,12 @@ def test_named_steps_and_template_raw_access(monkeypatch):
     cfg = ConfigParser(interpolation=None)
     cfg.read_string("""
 [configuration]
-middleware = fill_missing_temperatures, labels, supported
+middleware = normalize_material, fill_missing_temperatures, supported
 
 [webhook_exporter report]
 event = tag_read
 url = https://example.test/
 body_json_template = {"decoded": {{ raw | tojson }}, "processed": {{ filament | tojson }}}
-
-[replace_material labels]
-PLA-S = PLA
-PLA+ = PLA, +
 
 [require_material supported]
 allowed = PLA
@@ -152,7 +197,8 @@ allowed = PLA
     assert processed.raw is decoded.filament
     assert process_result(processed, []).raw is decoded.filament
     assert processed.raw.printing is None
-    assert processed.filament.material == Material("PLA")
+    assert processed.raw.material == Material("PLA-S")
+    assert processed.filament.material == Material("PLA", ("Support",))
     assert processed.filament.printing.bed.target_c == 45
     assert processed.scan is scan
     assert processed.format_name == "spoolease"
