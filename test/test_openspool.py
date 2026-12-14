@@ -76,3 +76,13 @@ def test_optional_colors_are_independent():
         color_hex=None, additional_color_hexes=["aabbcc"]
     ).appearance.colors_argb == (0xFFAABBCC,)
     assert decode(color_hex="oops", additional_color_hexes="aabbcc").appearance is None
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [(0, "gradient"), (" 1 ", "segmented"), (None, None), (2, None), (False, None)],
+)
+def test_openspool_color_mode(value, expected):
+    appearance = decode(color_type=value).to_dict()["appearance"]
+    assert appearance.get("color_mode") == expected
+    assert ("color_mode" in appearance) == (expected is not None)

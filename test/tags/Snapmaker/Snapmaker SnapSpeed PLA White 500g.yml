@@ -5,6 +5,7 @@ material:
     - SnapSpeed
   diameter_mm: 1.75
 appearance:
+  color_mode: segmented
   colors_argb:
     - 0xFFE2DEDB
 spool:

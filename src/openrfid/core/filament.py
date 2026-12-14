@@ -59,6 +59,11 @@ class MaterialModifier(StrEnum):
     HF = "HF"
 
 
+class ColorMode(StrEnum):
+    GRADIENT = "gradient"
+    SEGMENTED = "segmented"
+
+
 class MetadataKey(StrEnum):
     BARCODE = "barcode"
     BRAND = "brand"
@@ -86,6 +91,7 @@ class Material:
 class Appearance:
     colors_argb: tuple[int, ...] | None = None
     transmission_distance_mm: float | None = None
+    color_mode: ColorMode | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +133,8 @@ def _present_fields(model) -> dict:
             value = _present_fields(value)
             if not value:
                 continue
+        elif isinstance(value, StrEnum):
+            value = value.value
         elif isinstance(value, tuple):
             value = list(value)
         elif isinstance(value, Mapping):

@@ -3,6 +3,7 @@ import re
 
 from openrfid.core import (
     Appearance,
+    ColorMode,
     Filament,
     Material,
     MetadataKey,
@@ -38,6 +39,9 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             if not isinstance(subtype, str):
                 raise ValueError("Invalid material subtype")
             colors = self._colors(data)
+            mode = {"0": ColorMode.GRADIENT, "1": ColorMode.SEGMENTED}.get(
+                str(data.get("color_type")).strip()
+            )
 
             try:
                 diameter_mm = float(data["diameter"])
@@ -65,7 +69,9 @@ class OpenspoolTagProcessor(NdefTagProcessor):
             scan,
             Filament(
                 material=material,
-                appearance=Appearance(colors_argb=colors) if colors else None,
+                appearance=Appearance(colors_argb=colors or None, color_mode=mode)
+                if colors or mode is not None
+                else None,
                 spool=Spool(nominal_filament_weight_g=weight_grams)
                 if weight_grams is not None
                 else None,

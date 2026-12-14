@@ -2,6 +2,7 @@
 
 from .filament import (
     Appearance,
+    ColorMode,
     Drying,
     Filament,
     Material,
@@ -18,6 +19,7 @@ from .tag_types import TagType
 
 __all__ = [
     "Appearance",
+    "ColorMode",
     "Drying",
     "Filament",
     "Material",

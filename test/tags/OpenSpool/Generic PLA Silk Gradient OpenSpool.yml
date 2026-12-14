@@ -1,0 +1,12 @@
+material:
+  type: PLA
+  modifiers: [Silk]
+appearance:
+  color_mode: gradient
+  colors_argb: [0xFFFF0000, 0xFF0000FF]
+printing:
+  hotend:
+    min_c: 190
+    max_c: 230
+metadata:
+  brand: Generic

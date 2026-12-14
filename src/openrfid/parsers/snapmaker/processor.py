@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 from openrfid.core import (
     Appearance,
+    ColorMode,
     Drying,
     Filament,
     Material,
@@ -135,10 +136,11 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
 
         colors = [rgb_1, rgb_2, rgb_3, rgb_4, rgb_5][:color_nums]
 
+        multi_mode = data[Constants.M1_PROTO_MULTI_MODE_POS]
         metadata = {
             MetadataKey.BRAND: "Snapmaker",
             MetadataKey.SKU: str(sku),
-            MetadataKey.MULTI_COLOR_MODE: str(data[Constants.M1_PROTO_MULTI_MODE_POS]),
+            MetadataKey.MULTI_COLOR_MODE: str(multi_mode),
             "tray": str(tray),
             "bed_type": str(bed_type),
             "first_layer_temp_c": str(first_layer_temp),
@@ -151,7 +153,10 @@ class SnapmakerTagProcessor(MifareClassicTagProcessor):
             Filament(
                 manufacturer=manufacturer or None,
                 material=Material(main_type, (sub_type,) if sub_type else None, diameter_mm or None),
-                appearance=Appearance(colors_argb=tuple(colors)),
+                appearance=Appearance(
+                    colors_argb=tuple(colors),
+                    color_mode=ColorMode.GRADIENT if multi_mode else ColorMode.SEGMENTED,
+                ),
                 spool=Spool(nominal_filament_weight_g=weight_grams or None, filament_length_m=length_meters or None),
                 printing=Printing(Temperature(min_c=hotend_min_temp or None, max_c=hotend_max_temp or None),
                                   Temperature(target_c=bed_temp or None)),

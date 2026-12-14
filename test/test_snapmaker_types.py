@@ -54,3 +54,12 @@ def test_u1_materials(decode, main, sub, name, modifiers):
 def test_invalid_material_codes(decode, main, sub):
     with pytest.raises(InvalidTagData):
         decode(main, sub)
+
+
+@pytest.mark.parametrize(
+    "mode, name", [(0, "segmented"), (1, "gradient"), (2, "gradient")]
+)
+def test_snapmaker_color_mode(decode, mode, name):
+    filament = decode(1, 0, mode)
+    assert filament.appearance.color_mode.value == name
+    assert filament.metadata["multi_color_mode"] == str(mode)
