@@ -119,6 +119,27 @@ def test_standalone_qidi_and_snapmaker_reads():
     assert MetadataKey.MANUFACTURING_DATE not in snapmaker.filament.metadata
 
 
+@pytest.mark.parametrize(
+    "label, modifiers",
+    [
+        ("PLA-Silk", ("Silk",)),
+        ("PLA-Matte", ("Matte",)),
+        ("PLA-Luminous", ("Luminous",)),
+        ("PLA-High Speed", ("High", "Speed")),
+        ("PLA?High?Speed", ("High", "Speed")),
+    ],
+)
+def test_anycubic_material_aliases_through_u1_pipeline(label, modifiers, u1_config):
+    scan = ScanResult(TagType.MifareUltralight, b"\x01", b"", b"", b"")
+    data = bytearray(next((FIXTURES / "Anycubic").glob("*.bin")).read_bytes())
+    data[0x3C:0x4C] = label.encode("ascii").ljust(16, b"\x00")
+    parsed = AnycubicTagProcessor().parse(scan, bytes(data))
+    configuration, _ = u1_config
+    result = process_result(parsed, configuration.middleware)
+    assert result.raw is parsed.filament
+    assert result.filament.material == Material("PLA", modifiers, 1.75)
+
+
 def test_anycubic_uses_format_brand_only_when_tag_brand_is_blank():
     scan = ScanResult(TagType.MifareUltralight, b"\x01", b"", b"", b"")
     data = bytearray(next((FIXTURES / "Anycubic").glob("*.bin")).read_bytes())

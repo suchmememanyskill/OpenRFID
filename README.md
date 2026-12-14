@@ -132,7 +132,9 @@ url = http://localhost/printer/filament
 
 `normalize_material` matches complete labels. It turns `PLA+` into `PLA` with
 `+`, `TPU-AMS` into `TPU` with `AMS`, and `PLA-S`, `ABS-S` and `PA-S` into their
-base types with `Support`. Unknown labels pass through unchanged.
+base types with `Support`. It also recognizes `PLA-Silk`, `PLA-Matte` and
+`PLA-Luminous`. Both `PLA-High Speed` and `PLA?High?Speed` become `PLA` with
+the modifier `High Speed`. Unknown labels pass through unchanged.
 
 ### Named middleware
 
@@ -140,8 +142,10 @@ Use the section name in the pipeline, as with `supported` above.
 
 - `[replace_material name]` maps a case-insensitive label to a type followed
   by optional comma-separated modifiers. The step preserves the original
-  diameter and adds new modifiers before existing ones. To override a built-in
-  mapping, place your step before `normalize_material`.
+  diameter and adds new modifiers before existing ones. If the type alone
+  has no match, the step tries the type and first modifier together, as in
+  `PLA-High Speed`. To override a built-in mapping, place your step before
+  `normalize_material`.
 - `[split_modifiers name]` accepts a literal `separator` instead of whitespace.
 - `[require_material name]` checks the current type against its own `allowed` list.
   Place it after `fold_fiber_modifiers` to validate labels such as `PLA-CF`.

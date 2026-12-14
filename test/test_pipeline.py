@@ -118,6 +118,21 @@ def test_metadata_is_an_immutable_snapshot():
         (normalize_material, Material("TPU-AMS"), Material("TPU", ("AMS",))),
         (
             normalize_material,
+            Material("PLA-High Speed", ("Matte",), 1.75),
+            Material("PLA", ("High Speed", "Matte"), 1.75),
+        ),
+        (
+            normalize_material,
+            Material("PLA-High", ("speed", "Matte"), 1.75),
+            Material("PLA", ("High Speed", "Matte"), 1.75),
+        ),
+        (
+            normalize_material,
+            Material("PLA?High?Speed"),
+            Material("PLA", ("High Speed",)),
+        ),
+        (
+            normalize_material,
             Material("pla-s", ("Support", "HF"), 1.75),
             Material("PLA", ("Support", "HF"), 1.75),
         ),
@@ -146,6 +161,14 @@ def test_normalized_material_keeps_its_specialized_temperature_profile(label):
     assert fill(normalized).printing.hotend is None
 
 
+@pytest.mark.parametrize("label", ["PLA-High Speed", "PLA?High?Speed"])
+def test_high_speed_profile_aliases_with_additional_modifiers(label):
+    filament = normalize_material(Filament(Material(label, ("Matte",))))
+    profile = TemperatureProfile(Printing(bed=Temperature(target_c=55)))
+    fill = FillMissingTemperatures({label: profile})
+    assert fill(filament).printing == profile.printing
+
+
 def test_normalized_profile_precedence_with_additional_modifiers():
     filament = normalize_material(Filament(Material("PLA-S", ("HF",))))
     assert FillMissingTemperatures()(filament).printing.bed.target_c == 45
@@ -157,9 +180,11 @@ def test_normalized_profile_precedence_with_additional_modifiers():
 
 
 def test_normalization_only_matches_known_labels():
-    for label in ("PLA-CF", "PLA-HF", "SUPPORT", "UNKNOWN-S"):
+    for label in ("PLA-CF", "PLA-HF", "PLA-HIGH", "PLA?Silk", "SUPPORT", "UNKNOWN-S"):
         filament = Filament(Material(label))
         assert normalize_material(filament) is filament
+    filament = Filament(Material("PLA-HIGH", ("Flow",)))
+    assert normalize_material(filament) is filament
 
 
 def test_first_rejection_stops_the_pipeline():

@@ -32,12 +32,10 @@ def _fill_temperature(
     return Temperature(target_c=target, min_c=low, max_c=high)
 
 
-# Reuse the original profile name even when normalization added a modifier
-# alongside an existing product variant.
-_PROFILE_ALIASES = {
-    (base, modifier.upper()): label
-    for label, (base, modifier) in MATERIAL_ALIASES.items()
-}
+# Multiple tag labels can normalize to the same modifier, e.g. PLA High Speed.
+_PROFILE_ALIASES: dict[tuple[str, str], list[str]] = {}
+for label, (base, modifier) in MATERIAL_ALIASES.items():
+    _PROFILE_ALIASES.setdefault((base, modifier.upper()), []).append(label)
 
 _GROUPS = frozenset({"hotend", "bed", "drying"})
 
@@ -100,9 +98,7 @@ class FillMissingTemperatures:
         )
         labels = ["-".join((material.type, *modifiers))]
         for modifier in modifiers:
-            alias = _PROFILE_ALIASES.get((material.type, modifier.upper()))
-            if alias is not None:
-                labels.append(alias)
+            labels.extend(_PROFILE_ALIASES.get((material.type, modifier.upper()), ()))
         if fibers:
             labels.append("-".join((material.type, *fibers)))
         labels.append(material.type)

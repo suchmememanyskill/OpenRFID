@@ -22,10 +22,15 @@ class ReplaceMaterial:
 
     def __call__(self, filament: Filament) -> Filament:
         material = filament.material
+        modifiers = material.modifiers
         target = self.aliases.get(material.type)
+        # Anycubic splits "PLA-High Speed" into type "PLA-HIGH" and modifier "Speed".
+        if target is None and modifiers:
+            target = self.aliases.get(f"{material.type} {modifiers[0].upper()}")
+            if target is not None:
+                modifiers = modifiers[1:]
         if target is None:
             return filament
-        modifiers = material.modifiers
         if target.modifiers:
             modifiers = tuple(dict.fromkeys((*target.modifiers, *(modifiers or ()))))
         diameter = material.diameter_mm
@@ -37,6 +42,11 @@ class ReplaceMaterial:
 # Each entry maps a complete tag label to a base type and one modifier.
 MATERIAL_ALIASES = {
     "PLA+": ("PLA", "+"),
+    "PLA-SILK": ("PLA", "Silk"),
+    "PLA-MATTE": ("PLA", "Matte"),
+    "PLA-LUMINOUS": ("PLA", "Luminous"),
+    "PLA-HIGH SPEED": ("PLA", "High Speed"),
+    "PLA?HIGH?SPEED": ("PLA", "High Speed"),
     "PLA-S": ("PLA", "Support"),
     "ABS-S": ("ABS", "Support"),
     "PA-S": ("PA", "Support"),
