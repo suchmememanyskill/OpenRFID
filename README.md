@@ -196,10 +196,14 @@ a valid result for a detected tag, the runtime emits `tag_parse_error`.
 
 ## Multicolor tags
 
-OpenSpool and Snapmaker expose `appearance.color_mode` as `gradient` or
+OpenSpool, Snapmaker and TigerTag expose `appearance.color_mode` as `gradient` or
 `segmented` when known. OpenSpool uses 0 for gradients and 1 for segments.
 Snapmaker uses 0 for segments and nonzero for gradients. Its original byte
 is also available as `metadata.multi_color_mode`.
+
+TigerTag uses the registry's color count for the second aspect, falling back
+to the first if needed. Bicolor and Tricolor are segmented. Rainbow is a
+gradient. Additional RGB colors share the first color's alpha.
 
 OpenSpool colors include valid `additional_color_hexes` in order. Numeric
 alpha is decimal, string alpha is hexadecimal, and missing or malformed

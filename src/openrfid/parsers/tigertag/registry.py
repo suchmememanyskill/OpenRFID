@@ -11,6 +11,7 @@ class TigerTagRegistry:
     material_type_ids: dict[int, str]
     filled_type_ids: dict[int, str]
     aspect_ids: dict[int, str]
+    aspect_color_counts: dict[int, int]
     type_ids: dict[int, str]
     diameter_ids: dict[int, float]
     brand_ids: dict[int, str]
@@ -74,6 +75,12 @@ def _load_registry() -> TigerTagRegistry:
             base_path / _JSON_FILES["aspect_ids"],
             ("name", "label", "title", "description"),
             str,
+            {},
+        ),
+        aspect_color_counts=_load_id_map(
+            base_path / _JSON_FILES["aspect_ids"],
+            ("color_count",),
+            int,
             {},
         ),
         type_ids=_load_id_map(

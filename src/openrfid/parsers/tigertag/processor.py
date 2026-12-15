@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from openrfid.core import (
     Appearance,
+    ColorMode,
     Drying,
     Filament,
     Material,
@@ -22,6 +23,12 @@ from openrfid.parsers.mifare_ultralight_tag_processor import (
 
 from . import constants as Constants
 from .registry import get_tigertag_registry
+
+_COLOR_MODES = {
+    Constants.ASPECT_BICOLOR: ColorMode.SEGMENTED,
+    Constants.ASPECT_TRICOLOR: ColorMode.SEGMENTED,
+    Constants.ASPECT_RAINBOW: ColorMode.GRADIENT,
+}
 
 
 class TigerTagProcessor(MifareUltralightTagProcessor):
@@ -66,11 +73,21 @@ class TigerTagProcessor(MifareUltralightTagProcessor):
         diameter_id = user_data[Constants.OFF_DIAMETER_ID]
         brand_id = struct.unpack_from(">H", user_data, Constants.OFF_BRAND_ID)[0]
 
-        r = user_data[Constants.OFF_COLOR_RGBA]
-        g = user_data[Constants.OFF_COLOR_RGBA + 1]
-        b = user_data[Constants.OFF_COLOR_RGBA + 2]
-        a = user_data[Constants.OFF_COLOR_RGBA + 3]
-        argb_color = (a << 24) | (r << 16) | (g << 8) | b
+        r, g, b, alpha = struct.unpack_from("4B", user_data, Constants.OFF_COLOR_RGBA)
+        colors = [(alpha << 24) | (r << 16) | (g << 8) | b]
+        color_mode = None
+        # The second aspect normally describes composition (TigerTag guide §2.5).
+        for aspect_id in (aspect2_id, aspect1_id):
+            count = self.registry.aspect_color_counts.get(aspect_id, 0)
+            if count <= 1:
+                continue
+            color_mode = _COLOR_MODES.get(aspect_id)
+            offsets = (Constants.OFF_COLOR2_RGB, Constants.OFF_COLOR3_RGB)
+            for offset in offsets[: count - 1]:
+                rgb = user_data[offset : offset + 3]
+                if len(rgb) == 3:
+                    colors.append((alpha << 24) | int.from_bytes(rgb, "big"))
+            break
 
         weight_bytes = user_data[Constants.OFF_WEIGHT : Constants.OFF_WEIGHT + 3]
         measure_value = (
@@ -131,7 +148,7 @@ class TigerTagProcessor(MifareUltralightTagProcessor):
         self.logger.debug("  Brand: %s (ID: %d)", brand_name, brand_id)
         self.logger.debug("  Diameter: %s mm (ID: %d)", diameter_mm, diameter_id)
         self.logger.debug("  Aspect1: %s, Aspect2: %s", aspect1_label, aspect2_label)
-        self.logger.debug("  Color (ARGB): 0x%08X", argb_color)
+        self.logger.debug("  Colors (ARGB): %s", [f"{c:08X}" for c in colors])
         self.logger.debug(
             "  Measure: %d %s (%.1f g)", measure_value, unit_label, weight_grams
         )
@@ -155,7 +172,9 @@ class TigerTagProcessor(MifareUltralightTagProcessor):
             Filament(
                 material=Material(material_type, tuple(modifiers), diameter_mm),
                 appearance=Appearance(
-                    colors_argb=(argb_color,), transmission_distance_mm=td_mm
+                    colors_argb=tuple(colors),
+                    transmission_distance_mm=td_mm,
+                    color_mode=color_mode,
                 ),
                 spool=Spool(
                     nominal_filament_weight_g=weight_grams
