@@ -21,7 +21,7 @@ drying:
     target_c: 50.0
   duration_hours: 8.0
 metadata:
-  brand: eSun
+  brand: eSUN
   manufacturing_date: '2025-11-12'
   product_id: '2527924699'
   product_type_code: '142'
