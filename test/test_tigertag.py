@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from openrfid.core import ColorMode, ScanResult, TagType
+from openrfid.parsers import InvalidTagData
 from openrfid.parsers.tigertag import TigerTagProcessor
 
 CAPTURE = (
@@ -85,3 +86,14 @@ def test_blank_and_truncated_messages_are_omitted(tag):
     assert "message" not in decode(tag).metadata
     tag[64:69] = b"short"
     assert "message" not in decode(tag[:91]).metadata
+
+
+def test_reserved_material_is_invalid_before_middleware(tag):
+    tag[24:26] = b"\xff\xff"
+    with pytest.raises(InvalidTagData, match="65535"):
+        decode(tag)
+
+
+def test_generic_brand_is_allowed(tag):
+    tag[30:32] = b"\xff\xff"
+    assert decode(tag).metadata["brand"] == "Generic"

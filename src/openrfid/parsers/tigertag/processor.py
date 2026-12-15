@@ -67,6 +67,8 @@ class TigerTagProcessor(MifareUltralightTagProcessor):
     ) -> ParseResult | None:
         product_id = struct.unpack_from(">I", user_data, Constants.OFF_PRODUCT_ID)[0]
         material_id = struct.unpack_from(">H", user_data, Constants.OFF_MATERIAL_ID)[0]
+        if material_id == Constants.MATERIAL_ID_NONE:
+            raise InvalidTagData("TigerTag material code 65535 is reserved")
         aspect1_id = user_data[Constants.OFF_ASPECT1_ID]
         aspect2_id = user_data[Constants.OFF_ASPECT2_ID]
         type_id = user_data[Constants.OFF_TYPE_ID]
