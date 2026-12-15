@@ -159,6 +159,18 @@ class TigerTagProcessor(MifareUltralightTagProcessor):
         self.logger.debug("  Timestamp: %d (%s)", timestamp_raw, manufacturing_date)
 
         metadata = {"product_id": str(product_id), "product_type_code": str(type_id)}
+        # Only the first 28 bytes of the metadata block belong to the message.
+        message_bytes = user_data[
+            Constants.OFF_METADATA : Constants.OFF_METADATA + Constants.MESSAGE_LENGTH
+        ]
+        if len(message_bytes) == Constants.MESSAGE_LENGTH:
+            message = (
+                message_bytes.partition(b"\x00")[0]
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
+            if message:
+                metadata["message"] = message
         if brand_name:
             metadata[MetadataKey.BRAND] = brand_name
         else:

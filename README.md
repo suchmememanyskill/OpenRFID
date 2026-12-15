@@ -62,6 +62,9 @@ Enable FilaMan and OpenSpool independently with `[filaman_tag_processor]`
 and `[openspool_tag_processor]`. Each reads only its own JSON protocol.
 Missing weights, temperatures and colors stay absent after decoding.
 
+TigerTag exposes a nonempty UTF-8 custom message as `metadata.message`.
+The field holds up to 28 bytes of free text and can include emoji.
+
 ## Interpret a decoded filament
 
 Parsers decode format-specific fields. The Bambu parser resolves known

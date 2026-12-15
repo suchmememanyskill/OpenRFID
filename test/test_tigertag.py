@@ -58,3 +58,30 @@ def test_only_complete_rgb_slots_are_read(tag, end, count):
     assert (
         decode(tag[:end]).appearance.colors_argb == (0x00DDE5ED, 0, 0x00010203)[:count]
     )
+
+
+@pytest.mark.parametrize(
+    "payload,expected",
+    [
+        (b"Galaxy Black", "Galaxy Black"),
+        ("🌌 Noir étoilé".encode(), "🌌 Noir étoilé"),
+        (b"A" * 28, "A" * 28),
+        (b"first\x00ignored", "first"),
+        (b"bad\xffbyte", "bad\ufffdbyte"),
+    ],
+)
+def test_custom_message(tag, payload, expected):
+    tag[64:92] = payload.ljust(28, b"\x00")
+    tag[92:96] = b"next"
+    filament = decode(tag)
+    assert filament.to_dict()["metadata"]["message"] == expected
+    assert "color_name" not in filament.metadata
+    assert filament.printing.bed.min_c == 45
+    assert filament.printing.bed.max_c == 65
+
+
+def test_blank_and_truncated_messages_are_omitted(tag):
+    tag[64:92] = b" " * 28
+    assert "message" not in decode(tag).metadata
+    tag[64:69] = b"short"
+    assert "message" not in decode(tag[:91]).metadata
