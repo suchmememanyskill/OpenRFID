@@ -1,0 +1,33 @@
+manufacturer: Polymaker
+material:
+  type: PLA
+  modifiers:
+    - Silk
+  diameter_mm: 1.75
+appearance:
+  color_mode: segmented
+  colors_argb:
+    - 0xFFC4C7D9
+    - 0xFF44ADE5
+spool:
+  filament_length_m: 335
+  nominal_filament_weight_g: 1000
+printing:
+  hotend:
+    min_c: 190
+    max_c: 240
+  bed:
+    target_c: 65
+drying:
+  temperature:
+    target_c: 55
+  duration_hours: 6
+metadata:
+  brand: Snapmaker
+  vendor: Snapmaker
+  sku: '34207'
+  multi_color_mode: '0'
+  tray: '0'
+  bed_type: '1'
+  first_layer_temp_c: '230'
+  other_layer_temp_c: '230'
