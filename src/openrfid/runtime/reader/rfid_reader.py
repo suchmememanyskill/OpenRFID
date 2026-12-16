@@ -1,5 +1,6 @@
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from openrfid.core.scan_result import ScanResult
 from openrfid.runtime.config import TYPE_RFID_READER, ConfigurableEntity
@@ -15,6 +16,14 @@ class RfidReader(ConfigurableEntity):
     def session_for_slot(self, config: dict) -> Callable[[], None]:
         """Bind any driver-specific slot settings once when loading configuration."""
         return self.start_session
+
+    @contextmanager
+    def session(self) -> Iterator[None]:
+        self.start_session()
+        try:
+            yield
+        finally:
+            self.end_session()
 
     @abstractmethod
     def start_session(self):

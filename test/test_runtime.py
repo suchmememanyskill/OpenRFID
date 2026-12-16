@@ -74,8 +74,9 @@ def test_invalid_webhook_headers_fail_at_configuration(headers):
         WebhookExporter({"__name": "report", "event": "tag_read", "url": "https://example.test", "headers": headers})
 
 
-def make_reader(slot=0, enabled=True):
-    reader = Mock(spec=MifareUltralightReader, slot=slot, enabled=enabled)
+def make_reader(slot=0, enabled=True, kind=MifareUltralightReader):
+    reader = Mock(spec=kind, slot=slot, enabled=enabled)
+    reader.session.side_effect = lambda: kind.session(reader)
     reader.name = f"reader{slot}"
     reader.type = service.TYPE_RFID_READER
     reader.scan.return_value = None
@@ -107,3 +108,41 @@ def test_requests_follow_enabled_slots(monkeypatch):
 def test_invalid_slots(monkeypatch, slots):
     with pytest.raises(ValueError, match="reader slot"):
         make_runtime(monkeypatch, *map(make_reader, slots))
+
+
+def scan(uid=b"1234", kind=TagType.MifareUltralight):
+    return ScanResult(kind, uid, b"", b"", b"")
+
+
+@pytest.fixture(params=[TagType.MifareClassic1k, TagType.MifareUltralight])
+def card_reader(request, monkeypatch):
+    classic = request.param == TagType.MifareClassic1k
+    reader = make_reader(kind=service.MifareClassicReader if classic else MifareUltralightReader)
+    runtime = make_runtime(monkeypatch, reader)
+    runtime.mifare_classic_processors = [Mock()]
+    read = reader.read_mifare_classic if classic else reader.read_mifare_ultralight
+    return runtime, reader, read, scan(kind=request.param)
+
+
+@pytest.mark.parametrize("change", ["uid", "type", "lost"])
+def test_rescan_must_match(card_reader, change):
+    runtime, reader, read, original = card_reader
+    other = (TagType.MifareClassic1k if original.tag_type == TagType.MifareUltralight
+             else TagType.MifareUltralight)
+    second = {"uid": scan(b"5678", original.tag_type), "type": scan(kind=other), "lost": None}
+    reader.scan.side_effect = [original, second[change]]
+    assert runtime.process_reader_single(reader) == (original, None, True)
+    read.assert_not_called()
+    assert reader.end_session.call_count == 2
+
+
+@pytest.mark.parametrize("stage", ["scan", "rescan", "read"])
+def test_session_cleanup_on_error(card_reader, stage):
+    runtime, reader, read, original = card_reader
+    reader.scan.side_effect = {
+        "scan": [OSError()], "rescan": [original, OSError()], "read": [original, original],
+    }[stage]
+    read.side_effect = OSError()
+    with pytest.raises(OSError):
+        runtime.process_reader_single(reader)
+    assert reader.start_session.call_count == reader.end_session.call_count == (1 if stage == "scan" else 2)

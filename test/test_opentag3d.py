@@ -1,4 +1,5 @@
 """Independent payload offsets exercise the bundled official schema and NDEF path."""
+from contextlib import nullcontext
 import copy
 import json
 import sys
@@ -197,7 +198,7 @@ def test_configuration_runtime_and_webhook(scan, payload, monkeypatch):
     })
     assert [p.name for p in runtime.mifare_ultralight_processors] == ["enabled"]
     reader = SimpleNamespace(
-        start_session=lambda: None, end_session=lambda: None,
+        session=nullcontext,
         scan=lambda: scan, read_mifare_ultralight=lambda _: tag(record(payload)),
         name="test_reader", slot=0,
     )

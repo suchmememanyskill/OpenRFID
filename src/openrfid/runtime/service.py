@@ -128,9 +128,8 @@ class Runtime:
                 self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
 
     def process_reader_single(self, reader: RfidReader) -> tuple[ScanResult|None, ParseResult|None, bool]:
-        reader.start_session()
-        scan_result = reader.scan()
-        reader.end_session()
+        with reader.session():
+            scan_result = reader.scan()
         if scan_result is None:
             logging.debug("No tag detected")
             return None, None, True
@@ -158,27 +157,26 @@ class Runtime:
 
         return (scan_result, filament, retry)
 
+    @staticmethod
+    def _same_tag(reader: RfidReader, original: ScanResult) -> bool:
+        current = reader.scan()
+        return (current is not None and current.uid == original.uid
+                and current.tag_type == original.tag_type)
+
     def process_mifare_classic(self, reader: MifareClassicReader, scan_result: ScanResult) -> tuple[ParseResult | None, bool]:
         any_retryable = False
 
         for processor in self.mifare_classic_processors:
-            reader.start_session()
+            with reader.session():
+                if not self._same_tag(reader, scan_result):
+                    logging.warning("Tag lost or changed before reading")
+                    return None, True
 
-            if reader.scan() == None:
-                logging.warning("Tag lost before reading")
-                reader.end_session()
-                return None, True
+                auth = processor.parser.authenticate_tag(scan_result)
+                if auth is None:
+                    continue
 
-            logging.debug(f"Attempting to read with processor: {processor.name}")
-            auth = processor.parser.authenticate_tag(scan_result)
-
-            if auth is None:
-                logging.warning("Authentication failed with processor, skipping processor")
-                reader.end_session()
-                continue
-
-            card_data, retryable = reader.read_mifare_classic(scan_result, auth)
-            reader.end_session()
+                card_data, retryable = reader.read_mifare_classic(scan_result, auth)
 
             if card_data is not None:
                 logging.debug(f"Read MIFARE Classic card data: {card_data.hex().upper()}")
@@ -194,15 +192,12 @@ class Runtime:
         return None, any_retryable
     
     def process_mifare_ultralight(self, reader: MifareUltralightReader, scan_result: ScanResult) -> tuple[ParseResult | None, bool]:
-        reader.start_session()
+        with reader.session():
+            if not self._same_tag(reader, scan_result):
+                logging.warning("Tag lost or changed before reading")
+                return None, True
 
-        if reader.scan() == None:
-            logging.warning("Tag lost before reading")
-            reader.end_session()
-            return None, True
-
-        card_data = reader.read_mifare_ultralight(scan_result)
-        reader.end_session()
+            card_data = reader.read_mifare_ultralight(scan_result)
 
         if card_data is not None:
             logging.debug(f"Read MIFARE Ultralight card data: {card_data.hex().upper()}")
