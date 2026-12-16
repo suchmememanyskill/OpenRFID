@@ -12,13 +12,13 @@ from openrfid.runtime.exporters.exporter import ExporterEvent
 
 
 @pytest.mark.parametrize("event", list(ExporterEvent))
-def test_request_during_export_is_kept(event):
-    runtime = service.Runtime.__new__(service.Runtime)
+def test_request_during_export_is_kept(monkeypatch, event):
+    runtime = make_runtime(monkeypatch, make_reader())
     runtime.config = SimpleNamespace(
         auto_read_mode=False, read_retries=3, read_interval_seconds=0,
         middleware=(RequireMaterial({"PLA"}),),
     )
-    runtime.readers = {0: service.ReaderState(SimpleNamespace(name="slot0"), 1)}
+    runtime.start_reading_tag(0)
     scan = ScanResult(TagType.MifareUltralight, b"1234", b"", b"", b"")
     decoded = None
     if event == ExporterEvent.TAG_NOT_PRESENT:
@@ -35,7 +35,10 @@ def test_request_during_export_is_kept(event):
 
     exporter.export_data.assert_called_once()
     assert exporter.export_data.call_args.kwargs["event"] == event
-    assert runtime.readers[0].retries_left == 3
+    exporter.export_data.side_effect = None
+    runtime.tick()
+    runtime.tick()
+    assert exporter.export_data.call_count == 2
 
 
 @pytest.mark.parametrize("suffix", ["ini", "cfg", "json"])
@@ -189,3 +192,42 @@ def test_parser_bug_keeps_scan_and_allows_fallback(monkeypatch, caplog, fallback
     assert call.args[0] == tag
     assert call.kwargs["event"].value == ("tag_read" if fallback else "tag_parse_error")
     assert "OverflowError" in caplog.text
+
+
+def test_request_during_read_gets_fresh_retry_budget(monkeypatch):
+    reader = make_reader()
+    runtime = make_runtime(monkeypatch, reader)
+    runtime.config.read_retries = 3
+
+    def request_again():
+        runtime.start_reading_tag(0)
+        runtime.start_reading_tag(0)
+        return None
+
+    reader.scan.side_effect = request_again
+    runtime.start_reading_tag(0)
+    runtime.tick()
+    reader.scan.side_effect = None
+    runtime.tick()
+    runtime.tick()
+    runtime.exporters[0].export_data.assert_not_called()
+    runtime.tick()
+    runtime.tick()
+    runtime.exporters[0].export_data.assert_called_once()
+    assert reader.scan.call_count == 4
+
+
+def test_request_during_successful_read_survives(monkeypatch):
+    reader = make_reader()
+    runtime = make_runtime(monkeypatch, reader)
+    reader.scan.return_value = tag = scan()
+    processor = Mock()
+    processor.parse.return_value = ParseResult(Filament(Material("PLA")), tag, "test", "test")
+    runtime.mifare_ultralight_processors = [processor]
+    reader.read_mifare_ultralight.side_effect = lambda _: (runtime.start_reading_tag(0) or b"data")
+    runtime.start_reading_tag(0)
+    runtime.tick()
+    reader.read_mifare_ultralight.side_effect = None
+    runtime.tick()
+    runtime.tick()
+    assert runtime.exporters[0].export_data.call_count == 2

@@ -1,6 +1,7 @@
 import logging
 import time
 from dataclasses import dataclass
+from threading import Lock
 from typing import cast
 
 from openrfid.core import ParseResult, ProcessedResult, ScanResult
@@ -50,6 +51,9 @@ class Runtime:
 
         self.config = configs[0]
 
+        # Controllers can request scans from other threads. Only tick owns retries.
+        self._request_lock = Lock()
+        self._pending: set[int] = set()
         self.readers: dict[int, ReaderState] = {}
         for reader in cast(list[RfidReader], get_entities_by_type(TYPE_RFID_READER)):
             if not reader.enabled:
@@ -97,11 +101,11 @@ class Runtime:
         self._notify_exporters(scan, outcome, reader, ExporterEvent.TAG_READ)
 
     def start_reading_tag(self, slot: int):
-        state = self.readers.get(slot)
-        if state is None:
+        if slot not in self.readers:
             logging.error("Invalid slot number: %s", slot)
             return
-        state.retries_left = self.config.read_retries
+        with self._request_lock:
+            self._pending.add(slot)
 
     def loop(self):
         while True:
@@ -109,7 +113,12 @@ class Runtime:
             time.sleep(self.config.read_interval_seconds)
 
     def tick(self):
-        for state in self.readers.values():
+        # Coalesce repeated requests per slot without holding a lock during I/O.
+        with self._request_lock:
+            pending, self._pending = self._pending, set()
+        for slot, state in self.readers.items():
+            if slot in pending:
+                state.retries_left = self.config.read_retries
             if not self.config.auto_read_mode and state.retries_left <= 0:
                 continue
 
