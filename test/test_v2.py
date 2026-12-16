@@ -383,8 +383,9 @@ def test_runtime_applies_middleware_once_before_export(allowed_material, monkeyp
             return tag
 
     reader = FixtureReader({"__name": "reader"})
-    runtime.rfid_readers.append(reader)
-    runtime.read_retries_left.append(0)
+    from openrfid.runtime.service import ReaderState
+
+    runtime.readers[0] = ReaderState(reader)
     runtime.start_reading_tag(0)
 
     middleware_inputs = []
@@ -398,22 +399,11 @@ def test_runtime_applies_middleware_once_before_export(allowed_material, monkeyp
         sent[kwargs["url"]] = kwargs["json"]
         return SimpleNamespace(raise_for_status=lambda: None)
 
-    class EndLoop(Exception):
-        pass
-
-    def stop_after_iteration(_):
-        raise EndLoop
-
     runtime.config.middleware = (record_middleware_input, *runtime.config.middleware)
     monkeypatch.setattr(webhook.requests, "request", send)
-    monkeypatch.setattr(
-        "openrfid.runtime.service.time", SimpleNamespace(sleep=stop_after_iteration)
-    )
+    runtime.tick()
 
-    with pytest.raises(EndLoop):
-        runtime.loop()
-
-    assert runtime.read_retries_left == [0]
+    assert runtime.readers[0].retries_left == 0
     assert len(middleware_inputs) == 1
     assert middleware_inputs[0].material == Material("PLA-GF", ("HF",))
     assert middleware_inputs[0].printing.hotend.target_c is None

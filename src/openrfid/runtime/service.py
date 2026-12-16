@@ -1,5 +1,6 @@
 import logging
 import time
+from dataclasses import dataclass
 from typing import cast
 
 from openrfid.core import ParseResult, ProcessedResult, ScanResult
@@ -27,6 +28,12 @@ from openrfid.runtime.reader.rfid_reader import RfidReader
 from .configured_parser import ConfiguredParser
 
 
+@dataclass
+class ReaderState:
+    reader: RfidReader
+    retries_left: int = 0
+
+
 class Runtime:
     def __init__(self):
         configs = cast(list[Configuration], get_entities_by_type(TYPE_CONFIGURATION))
@@ -38,7 +45,14 @@ class Runtime:
 
         self.config = configs[0]
 
-        self.rfid_readers : list[RfidReader] = [x for x in cast(list[RfidReader], get_entities_by_type(TYPE_RFID_READER)) if x.enabled]
+        self.readers: dict[int, ReaderState] = {}
+        for reader in cast(list[RfidReader], get_entities_by_type(TYPE_RFID_READER)):
+            if not reader.enabled:
+                continue
+            if reader.slot < 0 or reader.slot in self.readers:
+                raise ValueError(f"Invalid or duplicate reader slot {reader.slot} for {reader.name}")
+            self.readers[reader.slot] = ReaderState(reader)
+
         self.tag_processors : list[ConfiguredParser] = [x for x in cast(list[ConfiguredParser], get_entities_by_type(TYPE_TAG_PROCESSOR)) if x.enabled]
         self.exporters : list[Exporter] = [x for x in cast(list[Exporter], get_entities_by_type(TYPE_EXPORTER)) if x.enabled]
         self.controllers : list[Controller] = [x for x in cast(list[Controller], get_entities_by_type(TYPE_CONTROLLER)) if x.enabled]
@@ -51,8 +65,6 @@ class Runtime:
 
         self.mifare_classic_processors = [processor for processor in self.tag_processors if isinstance(processor.parser, MifareClassicTagProcessor)]
         self.mifare_ultralight_processors = [processor for processor in self.tag_processors if isinstance(processor.parser, MifareUltralightTagProcessor)]
-
-        self.read_retries_left = [0] * len(self.rfid_readers)
 
     def _notify_exporters(
         self,
@@ -80,49 +92,40 @@ class Runtime:
         self._notify_exporters(scan, outcome, reader, ExporterEvent.TAG_READ)
 
     def start_reading_tag(self, slot: int):
-        if slot < 0 or slot >= len(self.rfid_readers):
-            logging.error(f"Invalid slot number: {slot}")
+        state = self.readers.get(slot)
+        if state is None:
+            logging.error("Invalid slot number: %s", slot)
             return
-        
-        self.read_retries_left[slot] = self.config.read_retries
-        logging.info(f"Received request to read tag on slot {slot} with {self.config.read_retries} retries")
+        state.retries_left = self.config.read_retries
 
     def loop(self):
         while True:
-            for i, reader in enumerate(self.rfid_readers):
-                if not self.config.auto_read_mode and self.read_retries_left[i] <= 0:
-                    continue
-
-                logging.debug(f"Processing reader {reader.name}, retries left: {self.read_retries_left[i]}")
-                try:
-                    scan_result, filament, retry = self.process_reader_single(reader)
-                except Exception as e:
-                    logging.exception(f"Error processing reader {reader.name}: {e}")
-                    scan_result, filament, retry = None, None, False # Assume exceptions are not transient
-
-                if retry and self.read_retries_left[i] <= 1:
-                    retry = False # Don't allow retry if this is the last retry left
-
-                if retry:
-                    self.read_retries_left[i] -= 1
-                    logging.info(f"No tag detected on reader {reader.name}, will retry, retries left: {self.read_retries_left[i]}")
-                    continue
-                
-                # An exporter can trigger another read while this request completes.
-                self.read_retries_left[i] = 0
-                if filament:
-                    self._handle_tag_read(filament, reader)
-                elif scan_result:
-                    logging.info(f"Detected tag with UID {scan_result.uid.hex().upper()} on reader {reader.name} but failed to read data")
-                    self._notify_exporters(scan_result, None, reader, ExporterEvent.TAG_PARSE_ERROR)
-                elif self.config.auto_read_mode: # Auto-mode
-                    # TODO: if tag was previously detected, it should at least once notify exporters about tag not present
-                    logging.info(f"No tag detected on reader {reader.name}, but auto read mode is enabled, will retry")
-                else: # Fatal non-retrable error
-                    logging.info(f"No tag detected on reader {reader.name}")
-                    self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
-
+            self.tick()
             time.sleep(self.config.read_interval_seconds)
+
+    def tick(self):
+        for state in self.readers.values():
+            if not self.config.auto_read_mode and state.retries_left <= 0:
+                continue
+
+            reader = state.reader
+            try:
+                scan, result, retry = self.process_reader_single(reader)
+            except Exception:
+                logging.exception("Error processing reader %s", reader.name)
+                scan, result, retry = None, None, False
+
+            if retry and state.retries_left > 1:
+                state.retries_left -= 1
+                continue
+
+            state.retries_left = 0
+            if result:
+                self._handle_tag_read(result, reader)
+            elif scan:
+                self._notify_exporters(scan, None, reader, ExporterEvent.TAG_PARSE_ERROR)
+            elif not self.config.auto_read_mode:
+                self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
 
     def process_reader_single(self, reader: RfidReader) -> tuple[ScanResult|None, ParseResult|None, bool]:
         reader.start_session()

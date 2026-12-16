@@ -6,18 +6,19 @@ import pytest
 from openrfid.core import Filament, Material, ParseResult, ScanResult, TagType
 from openrfid.middleware import RequireMaterial
 from openrfid.runtime import service
+from openrfid.runtime.config import config_manager
+from openrfid.runtime.reader.mifare_ultralight_reader import MifareUltralightReader
 from openrfid.runtime.exporters.exporter import ExporterEvent
 
 
 @pytest.mark.parametrize("event", list(ExporterEvent))
-def test_request_during_export_is_kept(monkeypatch, event):
+def test_request_during_export_is_kept(event):
     runtime = service.Runtime.__new__(service.Runtime)
     runtime.config = SimpleNamespace(
         auto_read_mode=False, read_retries=3, read_interval_seconds=0,
         middleware=(RequireMaterial({"PLA"}),),
     )
-    runtime.rfid_readers = [SimpleNamespace(name="slot0")]
-    runtime.read_retries_left = [1]
+    runtime.readers = {0: service.ReaderState(SimpleNamespace(name="slot0"), 1)}
     scan = ScanResult(TagType.MifareUltralight, b"1234", b"", b"", b"")
     decoded = None
     if event == ExporterEvent.TAG_NOT_PRESENT:
@@ -30,13 +31,11 @@ def test_request_during_export_is_kept(monkeypatch, event):
     exporter = Mock()
     exporter.export_data.side_effect = lambda *args, **kwargs: runtime.start_reading_tag(0)
     runtime.exporters = [exporter]
-    monkeypatch.setattr(service, "time", SimpleNamespace(sleep=Mock(side_effect=StopIteration)))
-    with pytest.raises(StopIteration):
-        runtime.loop()
+    runtime.tick()
 
     exporter.export_data.assert_called_once()
     assert exporter.export_data.call_args.kwargs["event"] == event
-    assert runtime.read_retries_left == [3]
+    assert runtime.readers[0].retries_left == 3
 
 
 @pytest.mark.parametrize("suffix", ["ini", "cfg", "json"])
@@ -73,3 +72,38 @@ def test_invalid_webhook_headers_fail_at_configuration(headers):
 
     with pytest.raises(ValueError):
         WebhookExporter({"__name": "report", "event": "tag_read", "url": "https://example.test", "headers": headers})
+
+
+def make_reader(slot=0, enabled=True):
+    reader = Mock(spec=MifareUltralightReader, slot=slot, enabled=enabled)
+    reader.name = f"reader{slot}"
+    reader.type = service.TYPE_RFID_READER
+    reader.scan.return_value = None
+    return reader
+
+
+def make_runtime(monkeypatch, *readers):
+    monkeypatch.setattr(config_manager, "LOADED_MODULES", list(readers))
+    runtime = service.Runtime()
+    runtime.exporters = [Mock()]
+    return runtime
+
+
+def test_requests_follow_enabled_slots(monkeypatch):
+    first, disabled, last = make_reader(0), make_reader(1, False), make_reader(3)
+    runtime = make_runtime(monkeypatch, last, disabled, first)
+    for slot in (1, 2, 0):
+        runtime.start_reading_tag(slot)
+    runtime.tick()
+    first.scan.assert_called_once()
+    last.scan.assert_not_called()
+    disabled.scan.assert_not_called()
+    runtime.start_reading_tag(3)
+    runtime.tick()
+    last.scan.assert_called_once()
+
+
+@pytest.mark.parametrize("slots", [(0, 0), (-1,)])
+def test_invalid_slots(monkeypatch, slots):
+    with pytest.raises(ValueError, match="reader slot"):
+        make_runtime(monkeypatch, *map(make_reader, slots))
