@@ -27,6 +27,9 @@ class ConfiguredParser(ConfigurableEntity):
             # Keep the scan and let other configured parsers try this dump.
             self.logger.warning("Invalid %s data: %s", self.name, error)
             return None
+        except Exception:
+            self.logger.exception("Unexpected error decoding with %s", self.name)
+            return None
         return (
             replace(result, source_processor=self.name) if result is not None else None
         )

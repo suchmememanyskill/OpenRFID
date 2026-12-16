@@ -28,10 +28,15 @@ from openrfid.runtime.reader.rfid_reader import RfidReader
 from .configured_parser import ConfiguredParser
 
 
+REMOVAL_MISSES = 2
+
+
 @dataclass
 class ReaderState:
     reader: RfidReader
     retries_left: int = 0
+    last_uid: bytes | None = None
+    consecutive_misses: int = 0
 
 
 class Runtime:
@@ -110,10 +115,24 @@ class Runtime:
 
             reader = state.reader
             try:
-                scan, result, retry = self.process_reader_single(reader)
+                scan, result, retry = self.process_reader_single(reader, state.last_uid)
             except Exception:
                 logging.exception("Error processing reader %s", reader.name)
                 scan, result, retry = None, None, False
+
+            if self.config.auto_read_mode:
+                if scan is not None:
+                    state.consecutive_misses = 0
+                    state.last_uid = scan.uid if result else None
+                elif not retry:
+                    # A duplicate scan or a reader exception is not a miss.
+                    state.consecutive_misses = 0
+                elif state.last_uid is not None:
+                    state.consecutive_misses += 1
+                    if state.consecutive_misses >= REMOVAL_MISSES:
+                        state.last_uid = None
+                        state.consecutive_misses = 0
+                        self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
 
             if retry and state.retries_left > 1:
                 state.retries_left -= 1
@@ -127,19 +146,19 @@ class Runtime:
             elif not self.config.auto_read_mode:
                 self._notify_exporters(None, None, reader, ExporterEvent.TAG_NOT_PRESENT)
 
-    def process_reader_single(self, reader: RfidReader) -> tuple[ScanResult|None, ParseResult|None, bool]:
+    def process_reader_single(
+        self, reader: RfidReader, last_uid: bytes | None = None
+    ) -> tuple[ScanResult | None, ParseResult | None, bool]:
         with reader.session():
             scan_result = reader.scan()
         if scan_result is None:
             logging.debug("No tag detected")
             return None, None, True
         
-        uid = scan_result.uid.hex()
-        
-        if self.config.auto_read_mode and reader.is_same_tag(uid):
+        if scan_result.uid == last_uid:
             logging.debug("Same tag detected as last read, skipping processing")
             return None, None, False
-        
+
         logging.info(scan_result.pretty_text())
 
         filament = None
@@ -151,7 +170,6 @@ class Runtime:
 
         if filament:
             logging.info("Decoded by %s: %s", filament.source_processor, filament.filament.to_dict())
-            reader.set_last_read_uid(uid)
         else:
             logging.warning("Failed to read data from tag.")
 
@@ -172,7 +190,11 @@ class Runtime:
                     logging.warning("Tag lost or changed before reading")
                     return None, True
 
-                auth = processor.parser.authenticate_tag(scan_result)
+                try:
+                    auth = processor.parser.authenticate_tag(scan_result)
+                except Exception:
+                    logging.exception("Authentication error with %s", processor.name)
+                    continue
                 if auth is None:
                     continue
 

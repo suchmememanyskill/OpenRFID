@@ -26,7 +26,7 @@ def test_request_during_export_is_kept(event):
     elif event != ExporterEvent.TAG_PARSE_ERROR:
         label = "PLA" if event == ExporterEvent.TAG_READ else "PETG"
         decoded = ParseResult(Filament(Material(label)), scan, "openspool", "reader")
-    runtime.process_reader_single = lambda reader: (scan, decoded, False)
+    runtime.process_reader_single = lambda reader, last_uid: (scan, decoded, False)
 
     exporter = Mock()
     exporter.export_data.side_effect = lambda *args, **kwargs: runtime.start_reading_tag(0)
@@ -146,3 +146,46 @@ def test_session_cleanup_on_error(card_reader, stage):
     with pytest.raises(OSError):
         runtime.process_reader_single(reader)
     assert reader.start_session.call_count == reader.end_session.call_count == (1 if stage == "scan" else 2)
+
+
+def test_auto_read_debounces_removal_and_allows_reinsertion(monkeypatch):
+    reader = make_reader()
+    runtime = make_runtime(monkeypatch, reader)
+    runtime.config.auto_read_mode = True
+    tag = scan()
+    reader.scan.side_effect = [
+        None, tag, tag, None, tag, None, OSError(), None, None, None, tag, tag,
+    ]
+    processor = Mock()
+    processor.parse.return_value = ParseResult(Filament(Material("PLA")), tag, "test", "test")
+    runtime.mifare_ultralight_processors = [processor]
+    export = runtime.exporters[0].export_data
+    for expected in [0, 1, 1, 1, 1, 1, 1, 2, 2, 3]:
+        runtime.tick()
+        assert export.call_count == expected
+    assert [call.kwargs["event"].value for call in export.call_args_list] == [
+        "tag_read", "tag_not_present", "tag_read",
+    ]
+    assert processor.parse.call_count == 2
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_parser_bug_keeps_scan_and_allows_fallback(monkeypatch, caplog, fallback):
+    reader = make_reader()
+    runtime = make_runtime(monkeypatch, reader)
+    reader.scan.return_value = tag = scan()
+    broken = Mock()
+    broken.parse.side_effect = OverflowError()
+    runtime.mifare_ultralight_processors = [
+        service.ConfiguredParser({"__name": "broken"}, broken)
+    ]
+    if fallback:
+        good = Mock()
+        good.parse.return_value = ParseResult(Filament(Material("PLA")), tag, "test", "test")
+        runtime.mifare_ultralight_processors.append(good)
+    runtime.start_reading_tag(0)
+    runtime.tick()
+    call = runtime.exporters[0].export_data.call_args
+    assert call.args[0] == tag
+    assert call.kwargs["event"].value == ("tag_read" if fallback else "tag_parse_error")
+    assert "OverflowError" in caplog.text

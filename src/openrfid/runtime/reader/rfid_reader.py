@@ -11,7 +11,6 @@ class RfidReader(ConfigurableEntity):
         super().__init__(config, TYPE_RFID_READER)
         self.name = config["__name"]
         self.slot = int(config.get("slot", 0))
-        self.last_read_uid : str|None = None
 
     def session_for_slot(self, config: dict) -> Callable[[], None]:
         """Bind any driver-specific slot settings once when loading configuration."""
@@ -36,11 +35,3 @@ class RfidReader(ConfigurableEntity):
     @abstractmethod
     def scan(self) -> ScanResult | None:
         raise NotImplementedError("Subclasses must implement this method")
-    
-    def is_same_tag(self, uid: str) -> bool:
-        """Check if the given UID matches the last read UID."""
-        return self.last_read_uid == uid
-    
-    def set_last_read_uid(self, uid: str):
-        """Set the last read UID."""
-        self.last_read_uid = uid
