@@ -1,4 +1,5 @@
 from controllers.controller import Controller
+import select
 import socket
 from abc import abstractmethod
 import json
@@ -22,11 +23,18 @@ class MoonrakerController(Controller):
             self.logger.warning(f"Moonraker socket not found at {self.moonraker_socket_path}")
             return
 
+        self.buffer = b"" # Drop any partial message left over from the previous connection
         self.socket.connect(self.moonraker_socket_path)
         time.sleep(0.1)
         self.on_connect()
         
         while True:
+            # Wait without a socket timeout, so a quiet but healthy connection is never dropped
+            timeout = self.process_timers()
+            readable, _, _ = select.select([self.socket], [], [], timeout)
+            if not readable:
+                continue
+
             data = self.socket.recv(4096)
             if not data:
                 raise Exception("Moonraker socket connection closed")
@@ -49,6 +57,7 @@ class MoonrakerController(Controller):
             except Exception as e:
                 self.logger.error(f"Error in MoonrakerController loop: {e}")
 
+            self.on_disconnect()
             self.logger.info("Retrying connection in 5 seconds...")
             time.sleep(5)
 
@@ -59,6 +68,17 @@ class MoonrakerController(Controller):
     def on_connect(self):
         """Called when the socket connection is established."""
         pass
+
+    def on_disconnect(self):
+        """Called when the connection was lost, and after every failed attempt to connect."""
+        pass
+
+    def process_timers(self) -> float|None:
+        """Run any due timed work. Called before every wait for data.
+
+        Returns the number of seconds until it needs to be called again, or None to wait for data indefinitely.
+        Raise an exception to drop the connection and reconnect."""
+        return None
 
     @abstractmethod
     def on_message(self, message: Any):
