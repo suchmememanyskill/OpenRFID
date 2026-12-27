@@ -80,7 +80,7 @@ class BambuTagProcessor(MifareClassicTagProcessor):
         colors = [argb_color]
         if format_identifier == Constants.FORMAT_COLOR_INFO and color_count > 1:
             # Extract second color (ABGR format - reverse of ARGB)
-            second_color_abgr = binary.extract_uint32_le(data, Constants.SECOND_COLOR_POS)
+            second_color_abgr = binary.extract_uint32_be(data, Constants.SECOND_COLOR_POS)
             # Convert ABGR to ARGB
             a2 = (second_color_abgr >> 24) & 0xFF
             b2 = (second_color_abgr >> 16) & 0xFF
