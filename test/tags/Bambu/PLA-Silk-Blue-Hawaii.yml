@@ -1,0 +1,18 @@
+source_processor: BambuTagProcessor
+unique_id: b2192ad7756f4a18a480216ba5d4b0cb7e9a0b48a456238b9f75779f213ca93a
+manufacturer: Bambu
+type: PLA
+modifiers:
+  - Silk
+colors:
+  - 0xFF418FDE
+  - 0xFF70C884
+diameter_mm: 1.75
+weight_grams: 1000
+hotend_min_temp_c: 210
+hotend_max_temp_c: 230
+bed_temp_c: 0
+drying_temp_c: 55
+drying_time_hours: 8
+manufacturing_date: "2024-09-25"
+td: 0.0
